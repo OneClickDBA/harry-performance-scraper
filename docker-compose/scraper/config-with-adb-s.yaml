@@ -64,11 +64,3 @@ output:
     ## Drop daily sample partitions older than this duration. Use Go duration units, for example 720h for 30 days.
     # retention: 720h
     maxConns: 4
-
-log:
-  # Path of log file
-  destination: /tmp/alert.log
-  # Interval of log updates
-  interval: 15s
-  ## Set disable to 1 to disable logging
-  # disable: 0

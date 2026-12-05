@@ -109,12 +109,6 @@ log:
   level: info
   # Log output format: logfmt or json
   format: logfmt
-  # Path of log file
-  destination: /opt/alert.log
-  # Interval of log updates
-  interval: 15s
-  ## Set disable to 1 to disable logging
-  # disable: 0
 
 web:
   ## Optional scraper HTTP server settings.

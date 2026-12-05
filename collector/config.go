@@ -269,12 +269,8 @@ func (c SQLPlanConfig) GetQueryTimeout() time.Duration {
 }
 
 type LoggingConfig struct {
-	LogDisable          *int           `yaml:"disable"`
-	LogInterval         *time.Duration `yaml:"interval"`
-	LogDestination      string         `yaml:"destination"`
-	LogPerDatabaseFiles *bool          `yaml:"perDatabaseFiles"`
-	Level               string         `yaml:"level"`
-	Format              string         `yaml:"format"`
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
 }
 
 type OutputConfig struct {
@@ -335,25 +331,6 @@ func (m *MetricsConfiguration) DatabaseLabel() string {
 		return "database"
 	}
 	return m.Metrics.DatabaseLabel
-}
-
-func (m *MetricsConfiguration) LogDestination() string {
-	return m.Logging.LogDestination
-}
-
-func (m *MetricsConfiguration) LogInterval() time.Duration {
-	return *m.Logging.LogInterval
-}
-
-func (m *MetricsConfiguration) LogDisable() int {
-	return *m.Logging.LogDisable
-}
-
-func (m *MetricsConfiguration) LogPerDatabaseFiles() bool {
-	if m.Logging.LogPerDatabaseFiles == nil {
-		return false
-	}
-	return *m.Logging.LogPerDatabaseFiles
 }
 
 func (m *MetricsConfiguration) ScrapeInterval() time.Duration {
@@ -572,21 +549,6 @@ func (m *MetricsConfiguration) mergeWebConfig() {
 }
 
 func (m *MetricsConfiguration) mergeLoggingConfig() {
-	if m.Logging.LogDisable == nil {
-		disable := 0
-		m.Logging.LogDisable = &disable
-	}
-	if m.Logging.LogInterval == nil {
-		interval := 15 * time.Second
-		m.Logging.LogInterval = &interval
-	}
-	if m.Logging.LogPerDatabaseFiles == nil {
-		perDatabaseFiles := false
-		m.Logging.LogPerDatabaseFiles = &perDatabaseFiles
-	}
-	if len(m.Logging.LogDestination) == 0 {
-		m.Logging.LogDestination = "/log/alert.log"
-	}
 	if len(m.Logging.Level) == 0 {
 		m.Logging.Level = "info"
 	}

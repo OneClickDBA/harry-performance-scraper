@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync/atomic"
@@ -26,7 +25,6 @@ import (
 	// Required for debugging
 	// _ "net/http/pprof"
 
-	"github.com/OneClickDBA/harry-performance-scraper/alertlog"
 	"github.com/OneClickDBA/harry-performance-scraper/collector"
 	"github.com/OneClickDBA/harry-performance-scraper/ha"
 	"github.com/OneClickDBA/harry-performance-scraper/postgresql"
@@ -342,33 +340,6 @@ func run() int {
 			}()
 		}
 
-	}
-
-	// start the log scraper
-	if m.LogDisable() == 1 {
-		logger.Info("log.disable set to 1, so will not export the alert logs")
-	} else {
-		if m.LogPerDatabaseFiles() {
-			logger.Info(fmt.Sprintf("Writing an alert log file per database to %s", filepath.Dir(m.LogDestination())))
-		} else {
-			logger.Info(fmt.Sprintf("Writing alert logs to %s", m.LogDestination()))
-		}
-		logTicker := time.NewTicker(m.LogInterval())
-		defer logTicker.Stop()
-
-		go func() {
-			for {
-				select {
-				case <-logTicker.C:
-					logger.Debug("updating alert log")
-					for _, db := range scraper.GetDBs() {
-						alertlog.UpdateLog(m.LogDestination(), m.LogPerDatabaseFiles(), logger, db)
-					}
-				case <-workCtx.Done():
-					return
-				}
-			}
-		}()
 	}
 
 	go scraper.InitializeDatabases()

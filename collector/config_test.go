@@ -201,12 +201,6 @@ databases:
 	if cfg.Logging.Format != "logfmt" {
 		t.Fatalf("expected default log format, got %q", cfg.Logging.Format)
 	}
-	if cfg.LogDestination() != "/log/alert.log" {
-		t.Fatalf("expected default log destination, got %q", cfg.LogDestination())
-	}
-	if cfg.LogInterval() != 15*time.Second {
-		t.Fatalf("expected default log interval, got %s", cfg.LogInterval())
-	}
 	if got := *cfg.Web.ListenAddresses; len(got) != 1 || got[0] != ":9161" {
 		t.Fatalf("expected default web listen address, got %#v", got)
 	}
