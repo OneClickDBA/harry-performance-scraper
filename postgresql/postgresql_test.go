@@ -145,6 +145,163 @@ func TestConnectionStateSchemaDDL(t *testing.T) {
 	}
 }
 
+func TestHARMSchemaDDL(t *testing.T) {
+	sqlSamples := pgx.Identifier{"monitoring", "oracle_sql_samples"}
+	sink := &Sink{
+		diagnosticEventsTable:     siblingIdentifier(sqlSamples, "oracle_diagnostic_alert_events"),
+		diagnosticCheckpointTable: siblingIdentifier(sqlSamples, "oracle_diagnostic_alert_checkpoints"),
+		harmIncidentsTable:        siblingIdentifier(sqlSamples, "harm_incidents"),
+		harmHistoryTable:          siblingIdentifier(sqlSamples, "harm_incident_history"),
+	}
+	ddl := sink.harmSchemaDDL()
+	for _, expected := range []string{
+		`create table if not exists "monitoring"."oracle_diagnostic_alert_events"`,
+		"partition by range (event_time)",
+		`create table if not exists "monitoring"."harm_incidents"`,
+		`create table if not exists "monitoring"."harm_incident_history"`,
+		`create table if not exists "monitoring"."oracle_diagnostic_alert_checkpoints"`,
+		"security definer",
+		"set search_path = pg_catalog, pg_temp",
+		`revoke all on function "monitoring"."harm_resolve_incident"`,
+	} {
+		if !strings.Contains(ddl, expected) {
+			t.Fatalf("HARM DDL does not contain %q", expected)
+		}
+	}
+}
+
+func TestHARMIncidentLifecyclePostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_LIFECYCLE_INTEGRATION_TEST"
+	cleanup := func() {
+		queries := []string{
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.diagnosticCheckpointTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.scrapeStatusTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.latestScrapeStatusTable.Sanitize() + " where source_database = $1",
+		}
+		for _, query := range queries {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM integration data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	event := collector.DiagnosticAlertEvent{
+		EventID: "harm-event-1", EventTime: base, CollectedAt: base.Add(time.Minute),
+		Database: database, InstID: 1, RecordID: 100, ORACode: "ORA-00600",
+		MessageText: "ORA-00600: integration test",
+	}
+	checkpoint := collector.DiagnosticCheckpoint{
+		Database: database, ScannedThrough: base.Add(time.Minute), UpdatedAt: base.Add(time.Minute),
+	}
+	write := func(events ...collector.DiagnosticAlertEvent) {
+		t.Helper()
+		if err := sink.WriteSamples(ctx, collector.SampleBatch{
+			DiagnosticEvents: events, DiagnosticCheckpoints: []collector.DiagnosticCheckpoint{checkpoint},
+		}, collector.ScrapeSummary{}); err != nil {
+			t.Fatalf("write HARM integration samples: %v", err)
+		}
+	}
+	write(event)
+	write(event) // overlapping collection must not increase the occurrence count.
+
+	var incidentID, occurrences int64
+	var state string
+	if err := sink.pool.QueryRow(ctx, "select incident_id, occurrence_count, state from "+sink.harmIncidentsTable.Sanitize()+" where source_database = $1", database).Scan(&incidentID, &occurrences, &state); err != nil {
+		t.Fatalf("read initial HARM incident: %v", err)
+	}
+	if occurrences != 1 || state != "OPEN" {
+		t.Fatalf("unexpected initial incident: occurrences=%d state=%s", occurrences, state)
+	}
+
+	acknowledge := siblingIdentifier(sink.harmIncidentsTable, "harm_acknowledge_incident").Sanitize()
+	resolve := siblingIdentifier(sink.harmIncidentsTable, "harm_resolve_incident").Sanitize()
+	var outcome string
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+acknowledge+"($1, $2, $3, $4)", incidentID, 7, "operator", "VIEW").Scan(&outcome); err != nil {
+		t.Fatalf("run non-confirming acknowledge: %v", err)
+	}
+	if outcome != "CONFIRMATION_REQUIRED" {
+		t.Fatalf("non-confirming acknowledge outcome = %q", outcome)
+	}
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+acknowledge+"($1, $2, $3, $4)", incidentID, 7, "operator", "ACKNOWLEDGE").Scan(&outcome); err != nil {
+		t.Fatalf("acknowledge incident: %v", err)
+	}
+	if outcome != "ACKNOWLEDGED" {
+		t.Fatalf("acknowledge outcome = %q", outcome)
+	}
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+resolve+"($1, $2, $3, $4)", incidentID, 7, "operator", "RESOLVE").Scan(&outcome); err != nil {
+		t.Fatalf("resolve incident: %v", err)
+	}
+	if outcome != "RESOLVED" {
+		t.Fatalf("resolve outcome = %q", outcome)
+	}
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+resolve+"($1, $2, $3, $4)", incidentID, 7, "operator", "RESOLVE").Scan(&outcome); err != nil {
+		t.Fatalf("repeat resolve incident: %v", err)
+	}
+	if outcome != "ALREADY_RESOLVED" {
+		t.Fatalf("repeat resolve outcome = %q", outcome)
+	}
+
+	late := event
+	late.EventID = "harm-event-late"
+	late.RecordID = 101
+	late.EventTime = base.Add(10 * time.Second)
+	late.MessageText = "ORA-00600: delayed integration evidence"
+	write(late)
+
+	var resolvedAt time.Time
+	if err := sink.pool.QueryRow(ctx, "select occurrence_count, resolved_at from "+sink.harmIncidentsTable.Sanitize()+" where incident_id = $1", incidentID).Scan(&occurrences, &resolvedAt); err != nil {
+		t.Fatalf("read resolved incident after delayed event: %v", err)
+	}
+	if occurrences != 2 {
+		t.Fatalf("delayed occurrence count = %d, want 2", occurrences)
+	}
+
+	newEvent := event
+	newEvent.EventID = "harm-event-after-resolution"
+	newEvent.RecordID = 102
+	newEvent.EventTime = resolvedAt.Add(time.Second)
+	newEvent.CollectedAt = newEvent.EventTime.Add(time.Second)
+	newEvent.MessageText = "ORA-00600: new incident after resolution"
+	write(newEvent)
+
+	var incidentCount, openCount, historyCount int
+	if err := sink.pool.QueryRow(ctx, "select count(*), count(*) filter (where state = 'OPEN') from "+sink.harmIncidentsTable.Sanitize()+" where source_database = $1", database).Scan(&incidentCount, &openCount); err != nil {
+		t.Fatalf("count HARM incidents: %v", err)
+	}
+	if err := sink.pool.QueryRow(ctx, "select count(*) from "+sink.harmHistoryTable.Sanitize()+" where incident_id = $1", incidentID).Scan(&historyCount); err != nil {
+		t.Fatalf("count HARM transitions: %v", err)
+	}
+	if incidentCount != 2 || openCount != 1 || historyCount != 3 {
+		t.Fatalf("unexpected lifecycle totals: incidents=%d open=%d first_history=%d", incidentCount, openCount, historyCount)
+	}
+
+	var publicCanExecute bool
+	functionSignature := siblingIdentifier(sink.harmIncidentsTable, "harm_resolve_incident").Sanitize() + "(bigint,bigint,text,text)"
+	if err := sink.pool.QueryRow(ctx, "select has_function_privilege('public', $1, 'EXECUTE')", functionSignature).Scan(&publicCanExecute); err != nil {
+		t.Fatalf("check PUBLIC HARM function privilege: %v", err)
+	}
+	if publicCanExecute {
+		t.Fatal("PUBLIC unexpectedly has EXECUTE on HARM resolution function")
+	}
+}
+
 func TestRuntimeQueuePreservesOrderAndIsDrained(t *testing.T) {
 	sink := &Sink{}
 	first := collector.RuntimeSample{Scheduler: "activity"}

@@ -48,6 +48,10 @@ type Sink struct {
 	latestRuntimeStatusTable  pgx.Identifier
 	connectionStateTable      pgx.Identifier
 	repositoryIngestTable     pgx.Identifier
+	diagnosticEventsTable     pgx.Identifier
+	diagnosticCheckpointTable pgx.Identifier
+	harmIncidentsTable        pgx.Identifier
+	harmHistoryTable          pgx.Identifier
 	retentionMu               sync.Mutex
 	lastRetentionCleanup      time.Time
 	ingestMu                  sync.Mutex
@@ -115,6 +119,10 @@ func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfi
 		latestRuntimeStatusTable:  siblingIdentifier(sqlSamplesTable, "harry_latest_runtime_status"),
 		connectionStateTable:      siblingIdentifier(sqlSamplesTable, "harry_database_connection_state"),
 		repositoryIngestTable:     siblingIdentifier(sqlSamplesTable, "harry_repository_daily_ingest"),
+		diagnosticEventsTable:     siblingIdentifier(sqlSamplesTable, "oracle_diagnostic_alert_events"),
+		diagnosticCheckpointTable: siblingIdentifier(sqlSamplesTable, "oracle_diagnostic_alert_checkpoints"),
+		harmIncidentsTable:        siblingIdentifier(sqlSamplesTable, "harm_incidents"),
+		harmHistoryTable:          siblingIdentifier(sqlSamplesTable, "harm_incident_history"),
 		pendingIngest:             make(map[repositoryIngestKey]repositoryIngestCounts),
 		ingestFlushInterval:       repositoryIngestFlushInterval,
 		runtimeFlushInterval:      runtimeTelemetryFlushInterval,
@@ -124,6 +132,18 @@ func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfi
 		pool.Close()
 		return nil, fmt.Errorf("ping postgresql: %w", err)
 	}
+	// SECURITY DEFINER functions must never depend on the caller's search_path.
+	// Resolve unqualified HARM objects to the connection's current schema before
+	// creating functions that reference them explicitly.
+	var currentSchema string
+	if err := pool.QueryRow(ctx, "select current_schema()").Scan(&currentSchema); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("resolve PostgreSQL current schema: %w", err)
+	}
+	s.diagnosticEventsTable = qualifyIdentifier(s.diagnosticEventsTable, currentSchema)
+	s.diagnosticCheckpointTable = qualifyIdentifier(s.diagnosticCheckpointTable, currentSchema)
+	s.harmIncidentsTable = qualifyIdentifier(s.harmIncidentsTable, currentSchema)
+	s.harmHistoryTable = qualifyIdentifier(s.harmHistoryTable, currentSchema)
 	if cfg.GetAutoMigrate() {
 		if err := s.Migrate(ctx); err != nil {
 			pool.Close()
@@ -132,6 +152,13 @@ func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfi
 	}
 	s.cleanupRetention(ctx)
 	return s, nil
+}
+
+func qualifyIdentifier(identifier pgx.Identifier, schema string) pgx.Identifier {
+	if len(identifier) != 1 {
+		return identifier
+	}
+	return pgx.Identifier{schema, identifier[0]}
 }
 
 func (s *Sink) Migrate(ctx context.Context) error {
@@ -430,7 +457,197 @@ create index if not exists oracle_database_activity_samples_source_idx on %s (so
 	if err := s.migrateRuntimeSchema(ctx); err != nil {
 		return err
 	}
-	return s.migrateConnectionStateSchema(ctx)
+	if err := s.migrateConnectionStateSchema(ctx); err != nil {
+		return err
+	}
+	return s.migrateHARMSchema(ctx)
+}
+
+func (s *Sink) migrateHARMSchema(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, s.harmSchemaDDL()); err != nil {
+		return fmt.Errorf("migrate PostgreSQL HARM schema: %w", err)
+	}
+	return nil
+}
+
+func (s *Sink) harmSchemaDDL() string {
+	events := s.diagnosticEventsTable.Sanitize()
+	checkpoints := s.diagnosticCheckpointTable.Sanitize()
+	incidents := s.harmIncidentsTable.Sanitize()
+	history := s.harmHistoryTable.Sanitize()
+	acknowledge := siblingIdentifier(s.harmIncidentsTable, "harm_acknowledge_incident").Sanitize()
+	resolve := siblingIdentifier(s.harmIncidentsTable, "harm_resolve_incident").Sanitize()
+	return fmt.Sprintf(`
+create table if not exists %s (
+	event_time timestamptz not null,
+	event_id text not null,
+	collected_at timestamptz not null,
+	source_database text not null,
+	inst_id bigint not null,
+	con_id bigint,
+	container_name text,
+	record_id bigint not null,
+	ora_code text not null,
+	message_type bigint,
+	message_level bigint,
+	message_id text,
+	problem_key text,
+	message_text text not null,
+	incident_id bigint,
+	primary key (event_time, event_id)
+) partition by range (event_time);
+
+create index if not exists oracle_diagnostic_alert_events_database_time_idx
+	on %s (source_database, event_time desc);
+create index if not exists oracle_diagnostic_alert_events_incident_idx
+	on %s (incident_id, event_time desc);
+
+create table if not exists %s (
+	incident_id bigint generated always as identity primary key,
+	source_database text not null,
+	inst_id bigint not null,
+	con_id bigint,
+	container_name text,
+	ora_code text not null,
+	problem_key text,
+	first_seen_at timestamptz not null,
+	last_seen_at timestamptz not null,
+	occurrence_count bigint not null default 1,
+	latest_message text not null,
+	state text not null default 'OPEN' check (state in ('OPEN', 'ACKNOWLEDGED', 'RESOLVED')),
+	acknowledged_at timestamptz,
+	acknowledged_by_user_id bigint,
+	acknowledged_by_login text,
+	resolved_at timestamptz,
+	resolved_by_user_id bigint,
+	resolved_by_login text,
+	updated_at timestamptz not null default current_timestamp
+);
+
+create unique index if not exists harm_incidents_one_unresolved_key_idx
+	on %s (source_database, inst_id, coalesce(con_id, -1), ora_code)
+	where state in ('OPEN', 'ACKNOWLEDGED');
+create index if not exists harm_incidents_state_last_seen_idx
+	on %s (state, last_seen_at desc);
+
+create table if not exists %s (
+	transition_id bigint generated always as identity primary key,
+	incident_id bigint not null references %s (incident_id),
+	action text not null check (action in ('OPENED', 'ACKNOWLEDGED', 'RESOLVED')),
+	transitioned_at timestamptz not null default current_timestamp,
+	claimed_grafana_user_id bigint,
+	claimed_grafana_login text,
+	database_session_user text not null default session_user,
+	from_state text,
+	to_state text not null
+);
+
+create index if not exists harm_incident_history_incident_idx
+	on %s (incident_id, transitioned_at);
+
+create table if not exists %s (
+	source_database text primary key,
+	scanned_through timestamptz not null,
+	updated_at timestamptz not null
+);
+
+create or replace function %s(
+	p_incident_id bigint,
+	p_grafana_user_id bigint,
+	p_grafana_login text,
+	p_confirmation text
+) returns table (outcome text, result_incident_id bigint, result_state text)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $function$
+declare
+	v_state text;
+begin
+	select i.state into v_state
+	from %s i
+	where i.incident_id = p_incident_id
+	for update;
+	if not found then
+		return query select 'NOT_FOUND'::text, p_incident_id, null::text;
+		return;
+	end if;
+	if p_confirmation is distinct from 'ACKNOWLEDGE' then
+		return query select 'CONFIRMATION_REQUIRED'::text, p_incident_id, v_state;
+		return;
+	end if;
+	if v_state = 'RESOLVED' then
+		return query select 'ALREADY_RESOLVED'::text, p_incident_id, v_state;
+		return;
+	end if;
+	if v_state = 'ACKNOWLEDGED' then
+		return query select 'ALREADY_ACKNOWLEDGED'::text, p_incident_id, v_state;
+		return;
+	end if;
+	update %s
+	set state = 'ACKNOWLEDGED', acknowledged_at = current_timestamp,
+		acknowledged_by_user_id = p_grafana_user_id,
+		acknowledged_by_login = left(p_grafana_login, 320), updated_at = current_timestamp
+	where incident_id = p_incident_id;
+	insert into %s (incident_id, action, claimed_grafana_user_id,
+		claimed_grafana_login, from_state, to_state)
+	values (p_incident_id, 'ACKNOWLEDGED', p_grafana_user_id,
+		left(p_grafana_login, 320), v_state, 'ACKNOWLEDGED');
+	return query select 'ACKNOWLEDGED'::text, p_incident_id, 'ACKNOWLEDGED'::text;
+end
+$function$;
+
+create or replace function %s(
+	p_incident_id bigint,
+	p_grafana_user_id bigint,
+	p_grafana_login text,
+	p_confirmation text
+) returns table (outcome text, result_incident_id bigint, result_state text)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $function$
+declare
+	v_state text;
+begin
+	select i.state into v_state
+	from %s i
+	where i.incident_id = p_incident_id
+	for update;
+	if not found then
+		return query select 'NOT_FOUND'::text, p_incident_id, null::text;
+		return;
+	end if;
+	if p_confirmation is distinct from 'RESOLVE' then
+		return query select 'CONFIRMATION_REQUIRED'::text, p_incident_id, v_state;
+		return;
+	end if;
+	if v_state = 'RESOLVED' then
+		return query select 'ALREADY_RESOLVED'::text, p_incident_id, v_state;
+		return;
+	end if;
+	update %s
+	set state = 'RESOLVED', resolved_at = current_timestamp,
+		resolved_by_user_id = p_grafana_user_id,
+		resolved_by_login = left(p_grafana_login, 320), updated_at = current_timestamp
+	where incident_id = p_incident_id;
+	insert into %s (incident_id, action, claimed_grafana_user_id,
+		claimed_grafana_login, from_state, to_state)
+	values (p_incident_id, 'RESOLVED', p_grafana_user_id,
+		left(p_grafana_login, 320), v_state, 'RESOLVED');
+	return query select 'RESOLVED'::text, p_incident_id, 'RESOLVED'::text;
+end
+$function$;
+
+revoke all on function %s(bigint, bigint, text, text) from public;
+revoke all on function %s(bigint, bigint, text, text) from public;
+`, events, events, events,
+		incidents, incidents, incidents,
+		history, incidents, history,
+		checkpoints,
+		acknowledge, incidents, incidents, history,
+		resolve, incidents, incidents, history,
+		acknowledge, resolve)
 }
 
 func (s *Sink) migrateConnectionStateSchema(ctx context.Context) error {
@@ -1137,6 +1354,12 @@ func (s *Sink) WriteSamples(ctx context.Context, batch collector.SampleBatch, su
 	if err := s.writeConnectionStates(ctx, tx, batch.ConnectionStates, batch.ConnectionStatesComplete); err != nil {
 		return err
 	}
+	if err := s.writeDiagnosticEvents(ctx, tx, batch.DiagnosticEvents); err != nil {
+		return err
+	}
+	if err := s.writeDiagnosticCheckpoints(ctx, tx, batch.DiagnosticCheckpoints); err != nil {
+		return err
+	}
 	if err := s.writeRuntimeSamples(ctx, tx, pendingRuntime); err != nil {
 		return err
 	}
@@ -1165,12 +1388,160 @@ func (s *Sink) WriteSamples(ctx context.Context, batch collector.SampleBatch, su
 		"operational_samples", batch.Operational.Count(),
 		"scrape_statuses", len(batch.ScrapeStatuses),
 		"connection_states", len(batch.ConnectionStates),
+		"diagnostic_events", len(batch.DiagnosticEvents),
 		"errors", summary.TotalErrors,
 		"duration", summary.DurationSeconds)
 	s.cleanupRetention(ctx)
 	s.recordRuntimeResult(batch.Runtime, writeStartedAt, nil)
 	runtimeRecorded = true
 	return nil
+}
+
+// DiagnosticCheckpoint returns the durable scan boundary for a database.
+func (s *Sink) DiagnosticCheckpoint(ctx context.Context, database string) (time.Time, bool, error) {
+	query := fmt.Sprintf("select scanned_through from %s where source_database = $1",
+		s.diagnosticCheckpointTable.Sanitize())
+	var checkpoint time.Time
+	err := s.pool.QueryRow(ctx, query, database).Scan(&checkpoint)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("read HARM diagnostic checkpoint for %s: %w", database, err)
+	}
+	return checkpoint, true, nil
+}
+
+func (s *Sink) writeDiagnosticCheckpoints(
+	ctx context.Context,
+	tx pgx.Tx,
+	checkpoints []collector.DiagnosticCheckpoint,
+) error {
+	query := fmt.Sprintf(`insert into %s (source_database, scanned_through, updated_at)
+values ($1, $2, $3)
+on conflict (source_database) do update set
+	scanned_through = greatest(%s.scanned_through, excluded.scanned_through),
+	updated_at = excluded.updated_at`,
+		s.diagnosticCheckpointTable.Sanitize(), s.diagnosticCheckpointTable.Sanitize())
+	for _, checkpoint := range checkpoints {
+		if _, err := tx.Exec(ctx, query, checkpoint.Database, checkpoint.ScannedThrough, checkpoint.UpdatedAt); err != nil {
+			return fmt.Errorf("upsert HARM diagnostic checkpoint for %s: %w", checkpoint.Database, err)
+		}
+	}
+	return nil
+}
+
+func (s *Sink) writeDiagnosticEvents(
+	ctx context.Context,
+	tx pgx.Tx,
+	events []collector.DiagnosticAlertEvent,
+) error {
+	insertEvent := fmt.Sprintf(`insert into %s (
+	event_time, event_id, collected_at, source_database, inst_id, con_id,
+	container_name, record_id, ora_code, message_type, message_level, message_id,
+	problem_key, message_text
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+on conflict (event_time, event_id) do nothing`, s.diagnosticEventsTable.Sanitize())
+	linkEvent := fmt.Sprintf(`update %s set incident_id = $1
+where event_time = $2 and event_id = $3`, s.diagnosticEventsTable.Sanitize())
+
+	for _, event := range events {
+		result, err := tx.Exec(ctx, insertEvent,
+			event.EventTime, event.EventID, event.CollectedAt, event.Database, event.InstID,
+			event.ConID, event.ContainerName, event.RecordID, event.ORACode, event.MessageType,
+			event.MessageLevel, event.MessageID, event.ProblemKey, event.MessageText)
+		if err != nil {
+			return fmt.Errorf("insert Oracle diagnostic event %s: %w", event.EventID, err)
+		}
+		if result.RowsAffected() == 0 {
+			continue
+		}
+
+		incidentID, err := s.recordDiagnosticOccurrence(ctx, tx, event)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, linkEvent, incidentID, event.EventTime, event.EventID); err != nil {
+			return fmt.Errorf("link Oracle diagnostic event %s to incident %d: %w", event.EventID, incidentID, err)
+		}
+	}
+	return nil
+}
+
+func (s *Sink) recordDiagnosticOccurrence(
+	ctx context.Context,
+	tx pgx.Tx,
+	event collector.DiagnosticAlertEvent,
+) (int64, error) {
+	incidents := s.harmIncidentsTable.Sanitize()
+	var incidentID int64
+
+	// An event timestamped at or before a prior resolution is delayed evidence,
+	// not a reason to reopen that incident.
+	lateQuery := fmt.Sprintf(`select incident_id from %s
+where source_database = $1 and inst_id = $2 and con_id is not distinct from $3
+	and ora_code = $4 and state = 'RESOLVED' and resolved_at >= $5
+order by resolved_at desc limit 1 for update`, incidents)
+	err := tx.QueryRow(ctx, lateQuery, event.Database, event.InstID, event.ConID,
+		event.ORACode, event.EventTime).Scan(&incidentID)
+	if err == nil {
+		update := fmt.Sprintf(`update %s set
+		first_seen_at = least(first_seen_at, $2),
+		last_seen_at = greatest(last_seen_at, $2),
+		occurrence_count = occurrence_count + 1,
+		latest_message = case when $2 >= last_seen_at then $3 else latest_message end,
+		updated_at = current_timestamp
+	where incident_id = $1`, incidents)
+		if _, err := tx.Exec(ctx, update, incidentID, event.EventTime, event.MessageText); err != nil {
+			return 0, fmt.Errorf("attach delayed diagnostic occurrence to incident %d: %w", incidentID, err)
+		}
+		return incidentID, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("find resolved HARM incident for delayed event: %w", err)
+	}
+
+	insert := fmt.Sprintf(`insert into %s (
+		source_database, inst_id, con_id, container_name, ora_code, problem_key,
+		first_seen_at, last_seen_at, occurrence_count, latest_message
+	) values ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8)
+	on conflict (source_database, inst_id, (coalesce(con_id, -1)), ora_code)
+		where state in ('OPEN', 'ACKNOWLEDGED') do nothing
+	returning incident_id`, incidents)
+	err = tx.QueryRow(ctx, insert, event.Database, event.InstID, event.ConID,
+		event.ContainerName, event.ORACode, event.ProblemKey, event.EventTime,
+		event.MessageText).Scan(&incidentID)
+	if err == nil {
+		history := fmt.Sprintf(`insert into %s
+			(incident_id, action, from_state, to_state)
+		values ($1, 'OPENED', null, 'OPEN')`, s.harmHistoryTable.Sanitize())
+		if _, err := tx.Exec(ctx, history, incidentID); err != nil {
+			return 0, fmt.Errorf("record opening of HARM incident %d: %w", incidentID, err)
+		}
+		return incidentID, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("create HARM incident for %s/%s: %w", event.Database, event.ORACode, err)
+	}
+
+	update := fmt.Sprintf(`update %s set
+		first_seen_at = least(first_seen_at, $5),
+		last_seen_at = greatest(last_seen_at, $5),
+		occurrence_count = occurrence_count + 1,
+		latest_message = case when $5 >= last_seen_at then $6 else latest_message end,
+		container_name = coalesce($4, container_name),
+		problem_key = coalesce($7, problem_key),
+		updated_at = current_timestamp
+	where source_database = $1 and inst_id = $2 and con_id is not distinct from $3
+		and ora_code = $8 and state in ('OPEN', 'ACKNOWLEDGED')
+	returning incident_id`, incidents)
+	err = tx.QueryRow(ctx, update, event.Database, event.InstID, event.ConID,
+		event.ContainerName, event.EventTime, event.MessageText, event.ProblemKey,
+		event.ORACode).Scan(&incidentID)
+	if err != nil {
+		return 0, fmt.Errorf("update active HARM incident for %s/%s: %w", event.Database, event.ORACode, err)
+	}
+	return incidentID, nil
 }
 
 func (s *Sink) writeConnectionStates(ctx context.Context, tx pgx.Tx, samples []collector.DatabaseConnectionStateSample, complete bool) error {
@@ -2588,6 +2959,12 @@ func (s *Sink) ensureWritePartitions(ctx context.Context, tx pgx.Tx, batch colle
 	if err := ensureDailyPartitions(ctx, tx, s.databaseActivityTable, activityTimes); err != nil {
 		return fmt.Errorf("ensure database activity sample partitions: %w", err)
 	}
+	diagnosticTimes := collectedTimes(batch.DiagnosticEvents, func(v collector.DiagnosticAlertEvent) time.Time {
+		return v.EventTime
+	})
+	if err := ensureDailyPartitions(ctx, tx, s.diagnosticEventsTable, diagnosticTimes); err != nil {
+		return fmt.Errorf("ensure Oracle diagnostic event partitions: %w", err)
+	}
 
 	operationalTables := []struct {
 		table pgx.Identifier
@@ -2864,6 +3241,7 @@ func (s *Sink) partitionedTables() []pgx.Identifier {
 		s.scrapeStatusTable,
 		s.runtimeSamplesTable,
 		s.repositoryIngestTable,
+		s.diagnosticEventsTable,
 	}
 }
 

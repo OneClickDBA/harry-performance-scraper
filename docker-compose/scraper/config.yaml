@@ -69,6 +69,13 @@ operational:
   interval: 1m
   queryTimeout: 10s
 
+harm:
+  enabled: true
+  interval: 2m
+  queryTimeout: 10s
+  initialLookback: 15m
+  overlap: 5m
+
 performance:
   activity:
     # WARNING: source: ash requires you to verify Oracle Diagnostics Pack licensing.

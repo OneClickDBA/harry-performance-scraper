@@ -121,6 +121,17 @@ digraph oracle_to_postgresql_tables {
     >
   ];
 
+  oracle_diagnostic_alert_sources [
+    shape=plain,
+    label=<
+      <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6">
+        <TR><TD BGCOLOR="#f3d99b"><B>Persistent Oracle diagnostic incidents</B></TD></TR>
+        <TR><TD ALIGN="LEFT">V$DIAG_ALERT_EXT</TD></TR>
+        <TR><TD ALIGN="LEFT">V$INSTANCE</TD></TR>
+      </TABLE>
+    >
+  ];
+
   scraper_status_sources [
     shape=plain,
     label=<
@@ -286,6 +297,10 @@ digraph oracle_to_postgresql_tables {
     pg_harry_latest_runtime_status [shape=box, style="rounded,filled", fillcolor="#dff2df", label="harry_latest_runtime_status"];
     pg_harry_database_connection_state [shape=box, style="rounded,filled", fillcolor="#dff2df", label="harry_database_connection_state"];
     pg_harry_repository_daily_ingest [shape=box, style="rounded,filled", fillcolor="#dff2df", label="harry_repository_daily_ingest"];
+    pg_oracle_diagnostic_alert_events [shape=box, style="rounded,filled", fillcolor="#ffe6e6", label="oracle_diagnostic_alert_events"];
+    pg_oracle_diagnostic_alert_checkpoints [shape=box, style="rounded,filled", fillcolor="#ffe6e6", label="oracle_diagnostic_alert_checkpoints"];
+    pg_harm_incidents [shape=box, style="rounded,filled", fillcolor="#ffe6e6", label="harm_incidents"];
+    pg_harm_incident_history [shape=box, style="rounded,filled", fillcolor="#ffe6e6", label="harm_incident_history"];
   }
 
   oracle_metric_sources -> pg_oracle_metric_samples [label="additional metric definitions"];
@@ -313,4 +328,8 @@ digraph oracle_to_postgresql_tables {
   scraper_runtime_sources -> pg_harry_latest_runtime_status [label="latest cycle per HA scope and scheduler"];
   dcd_connection_sources -> pg_harry_database_connection_state [label="latest state per configured database"];
   scraper_ingest_accounting_sources -> pg_harry_repository_daily_ingest [label="UTC daily typed counters"];
+  oracle_diagnostic_alert_sources -> pg_oracle_diagnostic_alert_events [label="immutable ORA event evidence"];
+  oracle_diagnostic_alert_sources -> pg_oracle_diagnostic_alert_checkpoints [label="durable bounded scan position"];
+  oracle_diagnostic_alert_sources -> pg_harm_incidents [label="grouped persistent incident state"];
+  oracle_diagnostic_alert_sources -> pg_harm_incident_history [label="OPEN lifecycle transition"];
 }

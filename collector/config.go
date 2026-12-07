@@ -34,6 +34,7 @@ type MetricsConfiguration struct {
 	Metrics          MetricsConfig             `yaml:"metrics"`
 	Operational      OperationalConfig         `yaml:"operational"`
 	Performance      PerformanceConfig         `yaml:"performance"`
+	HARM             HARMConfig                `yaml:"harm"`
 	HighAvailability HighAvailabilityConfig    `yaml:"highAvailability"`
 	Output           OutputConfig              `yaml:"output"`
 	Logging          LoggingConfig             `yaml:"log"`
@@ -183,6 +184,49 @@ type OperationalConfig struct {
 	Enabled      *bool          `yaml:"enabled"`
 	Interval     *time.Duration `yaml:"interval"`
 	QueryTimeout *time.Duration `yaml:"queryTimeout"`
+}
+
+// HARMConfig controls collection of persistent Oracle diagnostic incidents.
+// It is disabled by default because V$DIAG_ALERT_EXT requires an additional
+// Oracle privilege in least-privilege deployments.
+type HARMConfig struct {
+	Enabled         *bool          `yaml:"enabled"`
+	Interval        *time.Duration `yaml:"interval"`
+	QueryTimeout    *time.Duration `yaml:"queryTimeout"`
+	InitialLookback *time.Duration `yaml:"initialLookback"`
+	Overlap         *time.Duration `yaml:"overlap"`
+}
+
+func (c HARMConfig) GetEnabled() bool {
+	return c.Enabled != nil && *c.Enabled
+}
+
+func (c HARMConfig) GetInterval() time.Duration {
+	if c.Interval == nil {
+		return 2 * time.Minute
+	}
+	return *c.Interval
+}
+
+func (c HARMConfig) GetQueryTimeout() time.Duration {
+	if c.QueryTimeout == nil {
+		return 10 * time.Second
+	}
+	return *c.QueryTimeout
+}
+
+func (c HARMConfig) GetInitialLookback() time.Duration {
+	if c.InitialLookback == nil {
+		return 15 * time.Minute
+	}
+	return *c.InitialLookback
+}
+
+func (c HARMConfig) GetOverlap() time.Duration {
+	if c.Overlap == nil {
+		return 5 * time.Minute
+	}
+	return *c.Overlap
 }
 
 func (c OperationalConfig) GetEnabled() bool {
@@ -592,8 +636,30 @@ func (m *MetricsConfiguration) validate(logger *slog.Logger) error {
 	if err := m.validatePerformanceConfig(); err != nil {
 		return err
 	}
+	if err := m.validateHARMConfig(); err != nil {
+		return err
+	}
 	if err := m.validateDeadConnectionDetectionConfig(); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (m *MetricsConfiguration) validateHARMConfig() error {
+	if !m.HARM.GetEnabled() {
+		return nil
+	}
+	if m.HARM.GetInterval() <= 0 {
+		return fmt.Errorf("harm.interval must be greater than zero")
+	}
+	if m.HARM.GetQueryTimeout() <= 0 {
+		return fmt.Errorf("harm.queryTimeout must be greater than zero")
+	}
+	if m.HARM.GetInitialLookback() <= 0 {
+		return fmt.Errorf("harm.initialLookback must be greater than zero")
+	}
+	if m.HARM.GetOverlap() < 0 {
+		return fmt.Errorf("harm.overlap must not be negative")
 	}
 	return nil
 }

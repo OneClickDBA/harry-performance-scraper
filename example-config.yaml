@@ -63,6 +63,17 @@ operational:
   interval: 1m
   queryTimeout: 10s
 
+harm:
+  ## Persistent Oracle diagnostic incidents from V$DIAG_ALERT_EXT.
+  ## Disabled by default; least-privilege users need SELECT on SYS.V_$DIAG_ALERT_EXT.
+  enabled: false
+  interval: 2m
+  queryTimeout: 10s
+  ## First startup reads only this bounded history window.
+  initialLookback: 15m
+  ## Re-read a small window after each checkpoint; PostgreSQL removes duplicates.
+  overlap: 5m
+
 performance:
   activity:
     ## Session sampling is the default and does not query Oracle ASH.

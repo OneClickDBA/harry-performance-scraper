@@ -387,6 +387,62 @@ operational:
 	}
 }
 
+func TestLoadMetricsConfigurationAcceptsHARMSettings(t *testing.T) {
+	configPath := writeScraperConfig(t, `
+databases:
+  default:
+    username: scott
+    password: tiger
+    url: localhost:1521/freepdb1
+harm:
+  enabled: true
+  interval: 3m
+  queryTimeout: 15s
+  initialLookback: 20m
+  overlap: 2m
+`)
+
+	cfg, err := LoadMetricsConfiguration(testLogger(), &Config{ConfigFile: configPath})
+	if err != nil {
+		t.Fatalf("expected config to load, got %v", err)
+	}
+	if !cfg.HARM.GetEnabled() || cfg.HARM.GetInterval() != 3*time.Minute ||
+		cfg.HARM.GetQueryTimeout() != 15*time.Second ||
+		cfg.HARM.GetInitialLookback() != 20*time.Minute ||
+		cfg.HARM.GetOverlap() != 2*time.Minute {
+		t.Fatalf("unexpected HARM configuration: %+v", cfg.HARM)
+	}
+}
+
+func TestLoadMetricsConfigurationRejectsInvalidHARMSettings(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		settings string
+		wantErr  string
+	}{
+		{name: "interval", settings: "  interval: 0s\n", wantErr: "harm.interval must be greater than zero"},
+		{name: "timeout", settings: "  queryTimeout: 0s\n", wantErr: "harm.queryTimeout must be greater than zero"},
+		{name: "lookback", settings: "  initialLookback: 0s\n", wantErr: "harm.initialLookback must be greater than zero"},
+		{name: "overlap", settings: "  overlap: -1s\n", wantErr: "harm.overlap must not be negative"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			configPath := writeScraperConfig(t, `
+databases:
+  default:
+    username: scott
+    password: tiger
+    url: localhost:1521/freepdb1
+harm:
+  enabled: true
+`+tt.settings)
+			_, err := LoadMetricsConfiguration(testLogger(), &Config{ConfigFile: configPath})
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
 func TestLoadMetricsConfigurationAcceptsSQLPlanSettings(t *testing.T) {
 	configPath := writeScraperConfig(t, `
 databases:

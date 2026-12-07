@@ -118,6 +118,15 @@ operational:
   interval: 1m
   queryTimeout: 10s
 
+harm:
+  ## Persistent Oracle diagnostic incidents from V$DIAG_ALERT_EXT.
+  ## Disabled by default; least-privilege users need SELECT on SYS.V_$DIAG_ALERT_EXT.
+  enabled: false
+  interval: 2m
+  queryTimeout: 10s
+  initialLookback: 15m
+  overlap: 5m
+
 performance:
   activity:
     # WARNING: source: ash requires you to verify Oracle Diagnostics Pack licensing.

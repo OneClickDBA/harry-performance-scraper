@@ -183,6 +183,12 @@ func run() int {
 		"enabled", m.Metrics.DeadConnectionDetection.GetEnabled(),
 		"interval", m.Metrics.DeadConnectionDetection.GetInterval(),
 		"probe_timeout", m.Metrics.DeadConnectionDetection.GetProbeTimeout())
+	logger.Info("HARM diagnostic alert collection configuration",
+		"enabled", m.HARM.GetEnabled(),
+		"interval", m.HARM.GetInterval(),
+		"query_timeout", m.HARM.GetQueryTimeout(),
+		"initial_lookback", m.HARM.GetInitialLookback(),
+		"overlap", m.HARM.GetOverlap())
 	if m.Performance.Activity.GetSource() == "ash" {
 		logger.Warn("Oracle ASH collection is enabled; the operator is responsible for verifying Oracle Diagnostics Pack licensing")
 	}
@@ -346,6 +352,7 @@ func run() int {
 	go scraper.RunScheduledScrapes(workCtx, sink)
 	go scraper.RunActivitySampling(workCtx, sink)
 	go scraper.RunDeadConnectionDetection(workCtx, sink)
+	go scraper.RunHARMCollection(workCtx, sink)
 	ready.Store(true)
 
 	select {

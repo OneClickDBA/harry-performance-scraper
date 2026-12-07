@@ -2,6 +2,8 @@
 set -eu
 
 sqlplus -s / as sysdba <<EOF
+whenever oserror exit failure rollback
+whenever sqlerror exit failure rollback
 declare
   user_count integer;
 begin
@@ -17,6 +19,7 @@ end;
 alter user c##harry_monitoring identified by "${ORACLE_PASSWORD}" container=all;
 alter user c##harry_monitoring set container_data=all container=current;
 grant create session, select_catalog_role to c##harry_monitoring container=all;
+grant select on sys.v_\$diag_alert_ext to c##harry_monitoring container=all;
 
 alter session set container=freepdb1;
 alter user pdbadmin identified by "${ORACLE_PASSWORD}";

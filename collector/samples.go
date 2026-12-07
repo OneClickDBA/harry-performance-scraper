@@ -241,6 +241,32 @@ type DatabaseConnectionStateSample struct {
 	ScraperInstance          string
 }
 
+// DiagnosticAlertEvent is immutable evidence collected from V$DIAG_ALERT_EXT.
+type DiagnosticAlertEvent struct {
+	EventID       string
+	EventTime     time.Time
+	CollectedAt   time.Time
+	Database      string
+	InstID        int64
+	ConID         *int64
+	ContainerName *string
+	RecordID      int64
+	ORACode       string
+	MessageType   *int64
+	MessageLevel  *int64
+	MessageID     *string
+	ProblemKey    *string
+	MessageText   string
+}
+
+// DiagnosticCheckpoint advances only in the same PostgreSQL transaction that
+// persists the corresponding diagnostic events and incidents.
+type DiagnosticCheckpoint struct {
+	Database       string
+	ScannedThrough time.Time
+	UpdatedAt      time.Time
+}
+
 type OperationalSamples struct {
 	DatabaseStatus        []DatabaseStatusSample
 	Instances             []InstanceSample
@@ -432,12 +458,14 @@ type SampleBatch struct {
 	ScrapeStatuses           []ScrapeStatusSample
 	ConnectionStates         []DatabaseConnectionStateSample
 	ConnectionStatesComplete bool
+	DiagnosticEvents         []DiagnosticAlertEvent
+	DiagnosticCheckpoints    []DiagnosticCheckpoint
 	Runtime                  *RuntimeSample
 }
 
 func (b SampleBatch) Count() int {
 	return len(b.AdditionalMetrics) + b.Performance.Count() + b.Operational.Count() +
-		len(b.ScrapeStatuses) + len(b.ConnectionStates)
+		len(b.ScrapeStatuses) + len(b.ConnectionStates) + len(b.DiagnosticEvents)
 }
 
 func (p PerformanceSamples) Count() int {
@@ -448,4 +476,12 @@ func (p PerformanceSamples) Count() int {
 type SampleSink interface {
 	WriteSamples(ctx context.Context, batch SampleBatch, summary ScrapeSummary) error
 	Close()
+}
+
+// DiagnosticEventSink adds the durable checkpoint read needed by the
+// independent HARM collector. Keeping it separate avoids coupling normal
+// collector test sinks and deployments to HARM.
+type DiagnosticEventSink interface {
+	SampleSink
+	DiagnosticCheckpoint(ctx context.Context, database string) (time.Time, bool, error)
 }
