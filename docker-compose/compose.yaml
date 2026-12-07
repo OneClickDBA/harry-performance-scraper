@@ -36,7 +36,7 @@ services:
     volumes:
       - ./grafana/datasources:/etc/grafana/provisioning/datasources
       - ./grafana/alerting:/etc/grafana/provisioning/alerting
-      - ./grafana/dashboard.yaml:/etc/grafana/provisioning/dashboards/main.yaml
+      - ./grafana/provisioning/dashboards/harry-performance-scraper.yaml:/etc/grafana/provisioning/dashboards/harry-performance-scraper.yaml:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards
 
   free26ai:

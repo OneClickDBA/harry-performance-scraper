@@ -1,15 +1,6 @@
 apiVersion: 1
 
 providers:
-  - name: "Harry dashboards"
-    orgId: 1
-    folder: "Harry - Performance Scraper for Oracle Database"
-    type: file
-    disableDeletion: false
-    updateIntervalSeconds: 10
-    allowUiUpdates: false
-    options:
-      path: /var/lib/grafana/dashboards/harry
   - name: "HARM dashboards"
     orgId: 1
     folder: "HARM - Harry Alert Resolution Manager"

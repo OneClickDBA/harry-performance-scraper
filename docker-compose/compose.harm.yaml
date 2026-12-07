@@ -1,0 +1,4 @@
+services:
+  grafana:
+    volumes:
+      - ./grafana/provisioning/dashboards/harm.yaml:/etc/grafana/provisioning/dashboards/harm.yaml:ro
