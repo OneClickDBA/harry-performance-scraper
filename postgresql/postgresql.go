@@ -1376,7 +1376,7 @@ func (s *Sink) WriteSamples(ctx context.Context, batch collector.SampleBatch, su
 	if batch.Count() == 0 && summary.TotalErrors == 0 {
 		logWrite = s.logger.Debug
 	}
-	logWrite("Wrote scrape samples to PostgreSQL", sampleWriteLogArgs(batch, summary)...)
+	logWrite("Scrape batch persisted", sampleWriteLogArgs(batch, summary)...)
 	s.cleanupRetention(ctx)
 	s.recordRuntimeResult(batch.Runtime, writeStartedAt, nil)
 	runtimeRecorded = true
@@ -1384,7 +1384,18 @@ func (s *Sink) WriteSamples(ctx context.Context, batch collector.SampleBatch, su
 }
 
 func sampleWriteLogArgs(batch collector.SampleBatch, summary collector.ScrapeSummary) []any {
-	args := make([]any, 0, 26)
+	args := make([]any, 0, 32)
+	if batch.Runtime != nil && batch.Runtime.Scheduler != "" {
+		args = append(args, "scheduler", batch.Runtime.Scheduler)
+	} else if len(batch.ScrapeStatuses) == 1 {
+		status := batch.ScrapeStatuses[0]
+		if status.Collector != "" {
+			args = append(args, "collector", status.Collector)
+		}
+		if status.Database != "" {
+			args = append(args, "database", status.Database)
+		}
+	}
 	addCount := func(name string, count int) {
 		if count > 0 {
 			args = append(args, name, count)
@@ -1403,7 +1414,7 @@ func sampleWriteLogArgs(batch collector.SampleBatch, summary collector.ScrapeSum
 	addCount("connection_states", len(batch.ConnectionStates))
 	addCount("diagnostic_events", len(batch.DiagnosticEvents))
 	addCount("errors", summary.TotalErrors)
-	return append(args, "duration", summary.DurationSeconds)
+	return append(args, "collection_duration", summary.DurationSeconds)
 }
 
 // DiagnosticCheckpoint returns the durable scan boundary for a database.

@@ -27,22 +27,37 @@ func TestSampleWriteLogArgsOmitsZeroCounts(t *testing.T) {
 		{
 			name:    "empty write",
 			summary: collector.ScrapeSummary{DurationSeconds: 0.01},
-			want:    []any{"duration", 0.01},
+			want:    []any{"collection_duration", 0.01},
 		},
 		{
-			name: "nonzero counts and errors",
+			name: "scheduled batch with nonzero counts and errors",
 			batch: collector.SampleBatch{
 				Performance:      collector.PerformanceSamples{SQL: []collector.SQLSample{{}}},
 				ScrapeStatuses:   []collector.ScrapeStatusSample{{}, {}},
 				DiagnosticEvents: []collector.DiagnosticAlertEvent{{}},
+				Runtime:          &collector.RuntimeSample{Scheduler: "scheduled"},
 			},
 			summary: collector.ScrapeSummary{TotalErrors: 1, DurationSeconds: 0.25},
 			want: []any{
+				"scheduler", "scheduled",
 				"sql_samples", 1,
 				"scrape_statuses", 2,
 				"diagnostic_events", 1,
 				"errors", 1,
-				"duration", 0.25,
+				"collection_duration", 0.25,
+			},
+		},
+		{
+			name: "single collector database write",
+			batch: collector.SampleBatch{
+				ScrapeStatuses: []collector.ScrapeStatusSample{{Collector: "harm.alert_log", Database: "first_26ai"}},
+			},
+			summary: collector.ScrapeSummary{DurationSeconds: 0.02},
+			want: []any{
+				"collector", "harm.alert_log",
+				"database", "first_26ai",
+				"scrape_statuses", 1,
+				"collection_duration", 0.02,
 			},
 		},
 	}
