@@ -80,39 +80,40 @@
     },
     {
       "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-      "description": "Persistent HARM incidents. OPEN and ACKNOWLEDGED incidents remain visible and alerting until a trusted operator explicitly resolves them.",
+      "description": "Persistent HARM incidents. OPEN and ACKNOWLEDGED incidents remain visible and alerting until a trusted operator explicitly resolves them. Use the Action column to inspect an incident or begin its deliberate acknowledge/resolve workflow.",
       "fieldConfig": {
         "defaults": {},
         "overrides": [
-          { "matcher": { "id": "byName", "options": "incident_id" }, "properties": [{ "id": "links", "value": [{ "targetBlank": false, "title": "Investigate / change incident state", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__value.raw}&var-command=VIEW&${__url_time_range}" }] }, { "id": "custom.width", "value": 90 }] },
+          { "matcher": { "id": "byName", "options": "incident_id" }, "properties": [{ "id": "custom.width", "value": 90 }] },
           { "matcher": { "id": "byName", "options": "state" }, "properties": [{ "id": "custom.cellOptions", "value": { "mode": "color-background" } }, { "id": "mappings", "value": [{ "options": { "ACKNOWLEDGED": { "color": "yellow", "index": 1 }, "OPEN": { "color": "red", "index": 0 }, "RESOLVED": { "color": "green", "index": 2 } }, "type": "value" }] }, { "id": "custom.width", "value": 130 }] },
           { "matcher": { "id": "byName", "options": "latest_message" }, "properties": [{ "id": "custom.width", "value": 500 }] },
           { "matcher": { "id": "byName", "options": "first_seen_at" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] },
-          { "matcher": { "id": "byName", "options": "last_seen_at" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }
+          { "matcher": { "id": "byName", "options": "last_seen_at" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] },
+          { "matcher": { "id": "byName", "options": "action" }, "properties": [{ "id": "displayName", "value": "Action" }, { "id": "custom.width", "value": 145 }, { "id": "custom.cellOptions", "value": { "type": "color-background" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "TAKE ACTION": { "color": "red", "text": "TAKE ACTION" }, "VIEW HISTORY": { "color": "blue", "text": "VIEW HISTORY" } } }] }, { "id": "links", "value": [{ "targetBlank": false, "title": "Open incident", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}" }] }] }
         ]
       },
       "gridPos": { "h": 13, "w": 24, "x": 0, "y": 5 },
       "id": 5,
-      "options": { "cellHeight": "sm", "footer": { "countRows": true, "fields": "", "reducer": ["sum"], "show": true }, "showHeader": true, "sortBy": [{ "desc": true, "displayName": "last_seen_at" }] },
+      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true, "sortBy": [{ "desc": true, "displayName": "last_seen_at" }] },
       "targets": [{
         "datasource": { "type": "postgres", "uid": "PostgreSQL" },
         "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select incident_id, state, source_database, inst_id, con_id, container_name, ora_code, first_seen_at, last_seen_at, occurrence_count, latest_message, acknowledged_by_login, resolved_by_login from harm_incidents where (${incident_state:sqlstring} = 'all' or (${incident_state:sqlstring} = 'unresolved' and state in ('OPEN', 'ACKNOWLEDGED')) or state = ${incident_state:sqlstring}) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by case state when 'OPEN' then 0 when 'ACKNOWLEDGED' then 1 else 2 end, last_seen_at desc", "refId": "A"
+        "rawSql": "select incident_id, state, source_database, inst_id, container_name, ora_code, first_seen_at, last_seen_at, occurrence_count, latest_message, acknowledged_by_login, resolved_by_login, case when state = 'RESOLVED' then 'VIEW HISTORY' else 'TAKE ACTION' end as action from harm_incidents where (${incident_state:sqlstring} = 'all' or (${incident_state:sqlstring} = 'unresolved' and state in ('OPEN', 'ACKNOWLEDGED')) or state = ${incident_state:sqlstring}) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by case state when 'OPEN' then 0 when 'ACKNOWLEDGED' then 1 else 2 end, last_seen_at desc", "refId": "A"
       }],
       "title": "HARM Diagnostic Incidents",
       "type": "table"
     },
     {
       "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-      "description": "Immutable ORA diagnostic evidence collected in the selected Grafana time range.",
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "event_time" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }, { "matcher": { "id": "byName", "options": "message_text" }, "properties": [{ "id": "custom.width", "value": 650 }] }] },
+      "description": "Immutable ORA diagnostic evidence collected in the selected Grafana time range. The Action column links to an incident when one is associated with the event.",
+      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "event_time" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }, { "matcher": { "id": "byName", "options": "message_text" }, "properties": [{ "id": "custom.width", "value": 650 }] }, { "matcher": { "id": "byName", "options": "action" }, "properties": [{ "id": "displayName", "value": "Action" }, { "id": "custom.width", "value": 145 }, { "id": "custom.cellOptions", "value": { "type": "color-background" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "OPEN INCIDENT": { "color": "red", "text": "OPEN INCIDENT" } } }] }, { "id": "links", "value": [{ "targetBlank": false, "title": "Open incident", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}" }] }] }] },
       "gridPos": { "h": 12, "w": 24, "x": 0, "y": 18 },
       "id": 6,
-      "options": { "cellHeight": "sm", "footer": { "countRows": true, "fields": "", "reducer": ["sum"], "show": true }, "showHeader": true },
+      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
       "targets": [{
         "datasource": { "type": "postgres", "uid": "PostgreSQL" },
         "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select event_time, incident_id, source_database, inst_id, con_id, container_name, ora_code, message_type, message_level, problem_key, message_text from oracle_diagnostic_alert_events where $__timeFilter(event_time) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by event_time desc limit 1000", "refId": "A"
+        "rawSql": "select event_time, incident_id, source_database, inst_id, container_name, ora_code, message_type, message_level, problem_key, message_text, case when incident_id is not null then 'OPEN INCIDENT' end as action from oracle_diagnostic_alert_events where $__timeFilter(event_time) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by event_time desc limit 1000", "refId": "A"
       }],
       "title": "ORA Errors in Selected Time Range",
       "type": "table"
