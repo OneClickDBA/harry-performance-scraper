@@ -31,7 +31,7 @@
       "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": false },
       "targets": [{
         "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select 'Acknowledge incident' as action, 'CONFIRM_ACKNOWLEDGE' as command where ${command:sqlstring} = 'VIEW' union all select 'Resolve incident', 'CONFIRM_RESOLVE' where ${command:sqlstring} = 'VIEW'", "refId": "A"
+        "rawSql": "select 'Acknowledge incident' as action, 'CONFIRM_ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'VIEW' union all select 'Resolve incident', 'CONFIRM_RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} = 'VIEW'", "refId": "A"
       }],
       "title": "Available Actions",
       "type": "table"
@@ -45,7 +45,7 @@
       "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "noValue": "No confirmation pending", "showHeader": false },
       "targets": [{
         "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select 'CONFIRM ACKNOWLEDGE' as confirmation, 'ACKNOWLEDGE' as command where ${command:sqlstring} = 'CONFIRM_ACKNOWLEDGE' union all select 'CONFIRM RESOLUTION', 'RESOLVE' where ${command:sqlstring} = 'CONFIRM_RESOLVE'", "refId": "A"
+        "rawSql": "select 'CONFIRM ACKNOWLEDGE' as confirmation, 'ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'CONFIRM_ACKNOWLEDGE' union all select 'CONFIRM RESOLUTION', 'RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} = 'CONFIRM_RESOLVE'", "refId": "A"
       }],
       "title": "Explicit Confirmation",
       "type": "table"

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,44 @@ import (
 	"github.com/OneClickDBA/harry-performance-scraper/collector"
 	"github.com/jackc/pgx/v5"
 )
+
+func TestSampleWriteLogArgsOmitsZeroCounts(t *testing.T) {
+	tests := []struct {
+		name    string
+		batch   collector.SampleBatch
+		summary collector.ScrapeSummary
+		want    []any
+	}{
+		{
+			name:    "empty write",
+			summary: collector.ScrapeSummary{DurationSeconds: 0.01},
+			want:    []any{"duration", 0.01},
+		},
+		{
+			name: "nonzero counts and errors",
+			batch: collector.SampleBatch{
+				Performance:      collector.PerformanceSamples{SQL: []collector.SQLSample{{}}},
+				ScrapeStatuses:   []collector.ScrapeStatusSample{{}, {}},
+				DiagnosticEvents: []collector.DiagnosticAlertEvent{{}},
+			},
+			summary: collector.ScrapeSummary{TotalErrors: 1, DurationSeconds: 0.25},
+			want: []any{
+				"sql_samples", 1,
+				"scrape_statuses", 2,
+				"diagnostic_events", 1,
+				"errors", 1,
+				"duration", 0.25,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sampleWriteLogArgs(tt.batch, tt.summary); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("sampleWriteLogArgs() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestOperationalSchemaDDLFormatsAllIdentifiers(t *testing.T) {
 	sqlSamples := pgx.Identifier{"monitoring", "oracle_sql_samples"}

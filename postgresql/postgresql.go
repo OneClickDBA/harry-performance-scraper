@@ -1373,28 +1373,37 @@ func (s *Sink) WriteSamples(ctx context.Context, batch collector.SampleBatch, su
 		s.logger.Warn("Unable to flush PostgreSQL repository ingestion accounting", "error", err)
 	}
 	logWrite := s.logger.Info
-	if batch.Count() == 0 {
+	if batch.Count() == 0 && summary.TotalErrors == 0 {
 		logWrite = s.logger.Debug
 	}
-	logWrite("Wrote scrape samples to PostgreSQL",
-		"samples", len(samples),
-		"sql_samples", len(batch.Performance.SQL),
-		"sql_texts", len(batch.Performance.SQLTexts),
-		"sql_cursor_metadata", len(batch.Performance.SQLDetails),
-		"sql_plan_operations", len(batch.Performance.SQLPlans),
-		"session_samples", len(batch.Performance.Sessions),
-		"blocking_session_samples", len(batch.Performance.BlockingSessions),
-		"database_activity_samples", len(batch.Performance.DatabaseActivity),
-		"operational_samples", batch.Operational.Count(),
-		"scrape_statuses", len(batch.ScrapeStatuses),
-		"connection_states", len(batch.ConnectionStates),
-		"diagnostic_events", len(batch.DiagnosticEvents),
-		"errors", summary.TotalErrors,
-		"duration", summary.DurationSeconds)
+	logWrite("Wrote scrape samples to PostgreSQL", sampleWriteLogArgs(batch, summary)...)
 	s.cleanupRetention(ctx)
 	s.recordRuntimeResult(batch.Runtime, writeStartedAt, nil)
 	runtimeRecorded = true
 	return nil
+}
+
+func sampleWriteLogArgs(batch collector.SampleBatch, summary collector.ScrapeSummary) []any {
+	args := make([]any, 0, 26)
+	addCount := func(name string, count int) {
+		if count > 0 {
+			args = append(args, name, count)
+		}
+	}
+	addCount("samples", len(batch.AdditionalMetrics))
+	addCount("sql_samples", len(batch.Performance.SQL))
+	addCount("sql_texts", len(batch.Performance.SQLTexts))
+	addCount("sql_cursor_metadata", len(batch.Performance.SQLDetails))
+	addCount("sql_plan_operations", len(batch.Performance.SQLPlans))
+	addCount("session_samples", len(batch.Performance.Sessions))
+	addCount("blocking_session_samples", len(batch.Performance.BlockingSessions))
+	addCount("database_activity_samples", len(batch.Performance.DatabaseActivity))
+	addCount("operational_samples", batch.Operational.Count())
+	addCount("scrape_statuses", len(batch.ScrapeStatuses))
+	addCount("connection_states", len(batch.ConnectionStates))
+	addCount("diagnostic_events", len(batch.DiagnosticEvents))
+	addCount("errors", summary.TotalErrors)
+	return append(args, "duration", summary.DurationSeconds)
 }
 
 // DiagnosticCheckpoint returns the durable scan boundary for a database.
