@@ -24,7 +24,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 0 },
       "id": 1,
       "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto", "wideLayout": true },
       "targets": [{
@@ -38,7 +38,7 @@
     {
       "datasource": { "type": "postgres", "uid": "PostgreSQL" },
       "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] } }, "overrides": [] },
-      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 0 },
       "id": 2,
       "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto", "wideLayout": true },
       "targets": [{
@@ -52,7 +52,7 @@
     {
       "datasource": { "type": "postgres", "uid": "PostgreSQL" },
       "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } }, "overrides": [] },
-      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 0 },
       "id": 3,
       "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto", "wideLayout": true },
       "targets": [{
@@ -67,7 +67,7 @@
       "datasource": { "type": "postgres", "uid": "PostgreSQL" },
       "description": "Latest V$DIAG_ALERT_EXT collection result per configured database. This SQL collector depends on Oracle being reachable and is not failure-independent filesystem monitoring.",
       "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "success" }, "properties": [{ "id": "custom.cellOptions", "value": { "mode": "color-background" } }, { "id": "mappings", "value": [{ "options": { "false": { "color": "red", "text": "FAILED" }, "true": { "color": "green", "text": "OK" } }, "type": "value" }] }] }] },
-      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 0 },
       "id": 4,
       "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
       "targets": [{
@@ -112,15 +112,28 @@
     },
     {
       "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-      "description": "Immutable ORA diagnostic evidence collected in the selected Grafana time range. The Action column links to an incident when one is associated with the event.",
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "event_time" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }, { "matcher": { "id": "byName", "options": "message_text" }, "properties": [{ "id": "custom.width", "value": 650 }] }, { "matcher": { "id": "byName", "options": "action" }, "properties": [{ "id": "displayName", "value": "Action" }, { "id": "custom.width", "value": 145 }, { "id": "custom.cellOptions", "value": { "type": "color-background" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "OPEN INCIDENT": { "color": "red", "text": "OPEN INCIDENT" } } }] }, { "id": "links", "value": [{ "targetBlank": false, "title": "Open incident", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}" }] }] }] },
+      "description": "Immutable ORA diagnostic evidence collected in the selected Grafana time range. Row color reflects the incident's current state: open red, acknowledged yellow, resolved green. The Action column is shown only for unresolved incidents.",
+      "fieldConfig": { "defaults": {}, "overrides": [
+        { "matcher": { "id": "byName", "options": "event_time" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }, { "id": "custom.width", "value": 165 }] },
+        { "matcher": { "id": "byName", "options": "incident_id" }, "properties": [{ "id": "custom.width", "value": 85 }] },
+        { "matcher": { "id": "byName", "options": "incident_state" }, "properties": [{ "id": "displayName", "value": "State" }, { "id": "custom.width", "value": 115 }, { "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic", "applyToRow": true } }, { "id": "mappings", "value": [{ "type": "value", "options": { "OPEN": { "color": "rgba(242, 73, 92, 0.16)", "text": "OPEN" }, "ACKNOWLEDGED": { "color": "rgba(242, 204, 12, 0.16)", "text": "ACKNOWLEDGED" }, "RESOLVED": { "color": "rgba(115, 191, 105, 0.16)", "text": "RESOLVED" }, "UNLINKED": { "color": "transparent", "text": "UNLINKED" } } }] }] },
+        { "matcher": { "id": "byName", "options": "source_database" }, "properties": [{ "id": "custom.width", "value": 135 }] },
+        { "matcher": { "id": "byName", "options": "inst_id" }, "properties": [{ "id": "custom.width", "value": 65 }] },
+        { "matcher": { "id": "byName", "options": "container_name" }, "properties": [{ "id": "custom.width", "value": 115 }] },
+        { "matcher": { "id": "byName", "options": "ora_code" }, "properties": [{ "id": "custom.width", "value": 95 }] },
+        { "matcher": { "id": "byName", "options": "message_type" }, "properties": [{ "id": "displayName", "value": "Type" }, { "id": "custom.width", "value": 65 }] },
+        { "matcher": { "id": "byName", "options": "message_level" }, "properties": [{ "id": "displayName", "value": "Level" }, { "id": "custom.width", "value": 65 }] },
+        { "matcher": { "id": "byName", "options": "problem_key" }, "properties": [{ "id": "custom.width", "value": 140 }] },
+        { "matcher": { "id": "byName", "options": "message_text" }, "properties": [{ "id": "custom.width", "value": 400 }] },
+        { "matcher": { "id": "byName", "options": "action" }, "properties": [{ "id": "displayName", "value": "Action" }, { "id": "custom.width", "value": 145 }, { "id": "noValue", "value": "" }, { "id": "custom.cellOptions", "value": { "type": "color-background" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "OPEN INCIDENT": { "color": "red", "text": "OPEN INCIDENT" } } }] }, { "id": "links", "value": [{ "targetBlank": false, "title": "Open incident", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}" }] }] }
+      ] },
       "gridPos": { "h": 12, "w": 24, "x": 0, "y": 18 },
       "id": 6,
       "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
       "targets": [{
         "datasource": { "type": "postgres", "uid": "PostgreSQL" },
         "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select event_time, incident_id, source_database, inst_id, container_name, ora_code, message_type, message_level, problem_key, message_text, case when incident_id is not null then 'OPEN INCIDENT' end as action from oracle_diagnostic_alert_events where $__timeFilter(event_time) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by event_time desc limit 1000", "refId": "A"
+        "rawSql": "select e.event_time, e.incident_id, coalesce(i.state, 'UNLINKED') as incident_state, e.source_database, e.inst_id, e.container_name, e.ora_code, e.message_type, e.message_level, e.problem_key, e.message_text, case when i.state in ('OPEN', 'ACKNOWLEDGED') then 'OPEN INCIDENT' end as action from (select event_time, incident_id, source_database, inst_id, container_name, ora_code, message_type, message_level, problem_key, message_text from oracle_diagnostic_alert_events where $__timeFilter(event_time) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by event_time desc limit 1000) e left join harm_incidents i on i.incident_id = e.incident_id order by e.event_time desc", "refId": "A"
       }],
       "title": "ORA Errors in Selected Time Range",
       "type": "table"
