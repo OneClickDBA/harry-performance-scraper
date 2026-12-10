@@ -8,9 +8,11 @@ datasources:
   isDefault: true
   access: proxy
   editable: true
-  user: ${POSTGRES_USER}
+  # Least-privilege role: SELECT on the repository plus EXECUTE on the HARM
+  # action functions. It is deliberately not the Harry schema owner.
+  user: ${GRAFANA_DB_USER}
   secureJsonData:
-    password: ${POSTGRES_PASSWORD}
+    password: ${GRAFANA_DB_PASSWORD}
   jsonData:
     database: ${POSTGRES_DB}
     sslmode: disable

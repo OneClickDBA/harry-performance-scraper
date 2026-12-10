@@ -217,6 +217,13 @@ func TestHARMSchemaDDL(t *testing.T) {
 		"security definer",
 		"set search_path = pg_catalog, pg_temp",
 		`revoke all on function "monitoring"."harm_resolve_incident"`,
+		// problem_key is part of active incident identity, so unrelated
+		// ORA-00600 failures on one instance stay separate incidents.
+		"create unique index if not exists harm_incidents_unresolved_identity_idx",
+		"coalesce(problem_key, '')",
+		// The superseded index shares no name with the replacement, so the
+		// old definition must be dropped explicitly on existing deployments.
+		`drop index if exists "monitoring"."harm_incidents_one_unresolved_key_idx"`,
 	} {
 		if !strings.Contains(ddl, expected) {
 			t.Fatalf("HARM DDL does not contain %q", expected)
@@ -965,5 +972,86 @@ func TestCollectSQLPlanReferences(t *testing.T) {
 	key := sqlPlanReferenceKey{database: "DB1", instID: 1, sqlID: "sql1", childNumber: child, planHashValue: planHash}
 	if got := references[key]; !got.Equal(last) {
 		t.Fatalf("latest plan reference = %s, want %s", got, last)
+	}
+}
+
+// TestHARMProblemKeySeparatesIncidentsPostgreSQL covers the identity change:
+// two ORA-00600 failures with different problem keys on the same instance are
+// distinct Oracle bugs and must not collapse into one incident, while repeats
+// of the same problem key must still group.
+func TestHARMProblemKeySeparatesIncidentsPostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_PROBLEM_KEY_INTEGRATION_TEST"
+	cleanup := func() {
+		for _, query := range []string{
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.diagnosticCheckpointTable.Sanitize() + " where source_database = $1",
+		} {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM problem key data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	problemKey := func(value string) *string { return &value }
+	event := func(id string, offset time.Duration, key *string) collector.DiagnosticAlertEvent {
+		return collector.DiagnosticAlertEvent{
+			EventID: id, EventTime: base.Add(offset), CollectedAt: base.Add(time.Minute),
+			Database: database, InstID: 1, RecordID: 1, ORACode: "ORA-00600",
+			ProblemKey: key, MessageText: "ORA-00600: " + id,
+		}
+	}
+	if err := sink.WriteSamples(ctx, collector.SampleBatch{
+		DiagnosticEvents: []collector.DiagnosticAlertEvent{
+			event("kdsgrp1-a", 0, problemKey("ORA 600 [kdsgrp1]")),
+			event("kdsgrp1-b", time.Second, problemKey("ORA 600 [kdsgrp1]")),
+			event("ktspgfblk3-a", 2*time.Second, problemKey("ORA 600 [ktspgfblk3]")),
+		},
+	}, collector.ScrapeSummary{}); err != nil {
+		t.Fatalf("write HARM problem key samples: %v", err)
+	}
+
+	rows, err := sink.pool.Query(ctx, "select problem_key, occurrence_count from "+
+		sink.harmIncidentsTable.Sanitize()+" where source_database = $1 order by problem_key", database)
+	if err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+	defer rows.Close()
+	occurrences := map[string]int64{}
+	for rows.Next() {
+		var key string
+		var count int64
+		if err := rows.Scan(&key, &count); err != nil {
+			t.Fatalf("scan HARM incident: %v", err)
+		}
+		occurrences[key] = count
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+
+	if len(occurrences) != 2 {
+		t.Fatalf("expected one incident per problem key, got %d: %v", len(occurrences), occurrences)
+	}
+	if got := occurrences["ORA 600 [kdsgrp1]"]; got != 2 {
+		t.Fatalf("repeated problem key must group: occurrence_count = %d, want 2", got)
+	}
+	if got := occurrences["ORA 600 [ktspgfblk3]"]; got != 1 {
+		t.Fatalf("distinct problem key must open its own incident: occurrence_count = %d, want 1", got)
 	}
 }

@@ -477,6 +477,11 @@ func (s *Sink) harmSchemaDDL() string {
 	history := s.harmHistoryTable.Sanitize()
 	acknowledge := siblingIdentifier(s.harmIncidentsTable, "harm_acknowledge_incident").Sanitize()
 	resolve := siblingIdentifier(s.harmIncidentsTable, "harm_resolve_incident").Sanitize()
+	// Identity gained problem_key. "create index if not exists" would keep an
+	// existing index with the old definition, so the superseded one is dropped
+	// by name before the replacement is created.
+	supersededIdentityIndex := siblingIdentifier(
+		s.harmIncidentsTable, "harm_incidents_one_unresolved_key_idx").Sanitize()
 	return fmt.Sprintf(`
 create table if not exists %s (
 	event_time timestamptz not null,
@@ -524,8 +529,10 @@ create table if not exists %s (
 	updated_at timestamptz not null default current_timestamp
 );
 
-create unique index if not exists harm_incidents_one_unresolved_key_idx
-	on %s (source_database, inst_id, coalesce(con_id, -1), ora_code)
+drop index if exists %s;
+create unique index if not exists harm_incidents_unresolved_identity_idx
+	on %s (source_database, inst_id, coalesce(con_id, -1), ora_code,
+		coalesce(problem_key, ''))
 	where state in ('OPEN', 'ACKNOWLEDGED');
 create index if not exists harm_incidents_state_last_seen_idx
 	on %s (state, last_seen_at desc);
@@ -642,7 +649,7 @@ $function$;
 revoke all on function %s(bigint, bigint, text, text) from public;
 revoke all on function %s(bigint, bigint, text, text) from public;
 `, events, events, events,
-		incidents, incidents, incidents,
+		incidents, supersededIdentityIndex, incidents, incidents,
 		history, incidents, history,
 		checkpoints,
 		acknowledge, incidents, incidents, history,
@@ -1488,7 +1495,40 @@ where event_time = $2 and event_id = $3`, s.diagnosticEventsTable.Sanitize())
 	return nil
 }
 
+// errDiagnosticIncidentRaced reports that the active incident an occurrence
+// was about to join was resolved by an operator between statements. It is a
+// normal concurrent outcome rather than a failure: retrying either attaches
+// the event to that now-resolved incident as delayed evidence, or opens a new
+// incident, depending on whether the event predates the resolution.
+var errDiagnosticIncidentRaced = errors.New("active HARM incident was resolved concurrently")
+
+// diagnosticOccurrenceAttempts bounds the retry above. Two attempts suffice in
+// practice because the second one sees the committed RESOLVED state.
+const diagnosticOccurrenceAttempts = 3
+
 func (s *Sink) recordDiagnosticOccurrence(
+	ctx context.Context,
+	tx pgx.Tx,
+	event collector.DiagnosticAlertEvent,
+) (int64, error) {
+	for attempt := 0; attempt < diagnosticOccurrenceAttempts; attempt++ {
+		incidentID, err := s.attachDiagnosticOccurrence(ctx, tx, event)
+		if err == nil {
+			return incidentID, nil
+		}
+		if !errors.Is(err, errDiagnosticIncidentRaced) {
+			return 0, err
+		}
+	}
+	return 0, fmt.Errorf("record HARM occurrence for %s/%s: %w",
+		event.Database, event.ORACode, errDiagnosticIncidentRaced)
+}
+
+// attachDiagnosticOccurrence joins one event to its incident. Active incident
+// identity is (source database, instance, container, ORA code, problem key):
+// problem_key is what separates unrelated ORA-00600 and ORA-07445 failures on
+// the same instance, so it must not collapse them into a single incident.
+func (s *Sink) attachDiagnosticOccurrence(
 	ctx context.Context,
 	tx pgx.Tx,
 	event collector.DiagnosticAlertEvent,
@@ -1500,10 +1540,11 @@ func (s *Sink) recordDiagnosticOccurrence(
 	// not a reason to reopen that incident.
 	lateQuery := fmt.Sprintf(`select incident_id from %s
 where source_database = $1 and inst_id = $2 and con_id is not distinct from $3
-	and ora_code = $4 and state = 'RESOLVED' and resolved_at >= $5
+	and ora_code = $4 and coalesce(problem_key, '') = coalesce($5, '')
+	and state = 'RESOLVED' and resolved_at >= $6
 order by resolved_at desc limit 1 for update`, incidents)
 	err := tx.QueryRow(ctx, lateQuery, event.Database, event.InstID, event.ConID,
-		event.ORACode, event.EventTime).Scan(&incidentID)
+		event.ORACode, event.ProblemKey, event.EventTime).Scan(&incidentID)
 	if err == nil {
 		update := fmt.Sprintf(`update %s set
 		first_seen_at = least(first_seen_at, $2),
@@ -1525,7 +1566,8 @@ order by resolved_at desc limit 1 for update`, incidents)
 		source_database, inst_id, con_id, container_name, ora_code, problem_key,
 		first_seen_at, last_seen_at, occurrence_count, latest_message
 	) values ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8)
-	on conflict (source_database, inst_id, (coalesce(con_id, -1)), ora_code)
+	on conflict (source_database, inst_id, (coalesce(con_id, -1)), ora_code,
+			(coalesce(problem_key, '')))
 		where state in ('OPEN', 'ACKNOWLEDGED') do nothing
 	returning incident_id`, incidents)
 	err = tx.QueryRow(ctx, insert, event.Database, event.InstID, event.ConID,
@@ -1544,20 +1586,26 @@ order by resolved_at desc limit 1 for update`, incidents)
 		return 0, fmt.Errorf("create HARM incident for %s/%s: %w", event.Database, event.ORACode, err)
 	}
 
+	// problem_key is identity now, so it is matched instead of overwritten.
 	update := fmt.Sprintf(`update %s set
 		first_seen_at = least(first_seen_at, $5),
 		last_seen_at = greatest(last_seen_at, $5),
 		occurrence_count = occurrence_count + 1,
 		latest_message = case when $5 >= last_seen_at then $6 else latest_message end,
 		container_name = coalesce($4, container_name),
-		problem_key = coalesce($7, problem_key),
 		updated_at = current_timestamp
 	where source_database = $1 and inst_id = $2 and con_id is not distinct from $3
-		and ora_code = $8 and state in ('OPEN', 'ACKNOWLEDGED')
+		and ora_code = $8 and coalesce(problem_key, '') = coalesce($7, '')
+		and state in ('OPEN', 'ACKNOWLEDGED')
 	returning incident_id`, incidents)
 	err = tx.QueryRow(ctx, update, event.Database, event.InstID, event.ConID,
 		event.ContainerName, event.EventTime, event.MessageText, event.ProblemKey,
 		event.ORACode).Scan(&incidentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The insert was blocked by an active incident that an operator resolved
+		// before this statement ran. Nothing is wrong; retry resolves it.
+		return 0, errDiagnosticIncidentRaced
+	}
 	if err != nil {
 		return 0, fmt.Errorf("update active HARM incident for %s/%s: %w", event.Database, event.ORACode, err)
 	}
