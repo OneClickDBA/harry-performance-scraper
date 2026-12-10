@@ -72,6 +72,7 @@ func NewScraper(logger *slog.Logger, m *MetricsConfiguration) *Scraper {
 		sqlConsumerDeltas:       map[string]map[string]sqlCounterValues{},
 		activityWatermarks:      map[string]time.Time{},
 		lastOperationalScrape:   map[string]time.Time{},
+		lastSessionCensus:       map[string]time.Time{},
 		operationalCounters:     map[operationalCounterKey]operationalCounterSnapshot{},
 	}
 	metricsToScrape, err := e.loadMetricsToScrape()
@@ -550,12 +551,7 @@ func (e *Scraper) ScrapeMetricSamples(d *Database, m *Metric, tick *time.Time) (
 func (e *Scraper) scanRows(d *Database, parse func(row map[string]string) error, query string, queryTimeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 	defer cancel()
-	rows, unlock, err := d.QueryContext(ctx, query)
-
-	if ctx.Err() == context.DeadlineExceeded {
-		return errors.New("Oracle query timed out")
-	}
-
+	rows, unlock, err := queryRowsContext(ctx, d, query)
 	if err != nil {
 		return err
 	}

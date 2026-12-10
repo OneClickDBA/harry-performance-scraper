@@ -31,6 +31,8 @@ type Scraper struct {
 	activityWatermarks      map[string]time.Time
 	operationalMu           sync.Mutex
 	lastOperationalScrape   map[string]time.Time
+	sessionCensusMu         sync.Mutex
+	lastSessionCensus       map[string]time.Time
 	operationalCounters     map[operationalCounterKey]operationalCounterSnapshot
 	reconnectDatabase       func(*Database, time.Duration) error
 }

@@ -177,7 +177,33 @@ func (c DeadConnectionDetectionConfig) GetProbeTimeout() time.Duration {
 
 type PerformanceConfig struct {
 	Activity ActivityConfig `yaml:"activity"`
+	Sessions SessionConfig  `yaml:"sessions"`
 	SQLPlans SQLPlanConfig  `yaml:"sqlPlans"`
+}
+
+// SessionConfig controls the full GV$SESSION census. The census records every
+// connected user session, including idle ones, so it is demographic data
+// rather than performance data: it answers who is connected, from where, and
+// since when. Waiting sessions are collected separately and far more often by
+// the activity sampler, and per-instance session counts are collected by the
+// operational collector, so the census does not need the scrape interval.
+type SessionConfig struct {
+	Enabled  *bool          `yaml:"enabled"`
+	Interval *time.Duration `yaml:"interval"`
+}
+
+func (c SessionConfig) GetEnabled() bool {
+	if c.Enabled == nil {
+		return true
+	}
+	return *c.Enabled
+}
+
+func (c SessionConfig) GetInterval() time.Duration {
+	if c.Interval == nil {
+		return time.Minute
+	}
+	return *c.Interval
 }
 
 type OperationalConfig struct {
@@ -725,6 +751,9 @@ func (m *MetricsConfiguration) validatePerformanceConfig() error {
 	}
 	if m.Performance.Activity.GetQueryTimeout() <= 0 {
 		return fmt.Errorf("performance.activity.queryTimeout must be greater than zero")
+	}
+	if m.Performance.Sessions.GetEnabled() && m.Performance.Sessions.GetInterval() <= 0 {
+		return fmt.Errorf("performance.sessions.interval must be greater than zero")
 	}
 	if !m.Performance.SQLPlans.GetEnabled() {
 		return nil

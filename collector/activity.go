@@ -85,8 +85,15 @@ select
 	ash.client_id
 from gv$active_session_history ash
 where ash.sample_time > :1
+	and ash.sample_time <= :2
 	and ash.session_type = 'FOREGROUND'
 order by ash.sample_time`
+
+// activityMaxScanAdvance bounds how much ASH history one pass may read. It is
+// both the initial lookback and the per-pass catch-up limit, so a long sink
+// outage is replayed over several bounded queries instead of loading an
+// unbounded history into memory at once.
+const activityMaxScanAdvance = 2 * time.Minute
 
 // RunActivitySampling collects only active-session observations on a short,
 // independent cadence. Slower SQL and plan collectors cannot delay this loop.
@@ -121,6 +128,9 @@ func (e *Scraper) sampleActivity(ctx context.Context, sink SampleSink, sampledAt
 		samples  []DatabaseActivitySample
 		err      error
 		skipped  bool
+		// scannedThrough is the upper bound of the window this pass covered.
+		// It is zero for sources that do not replay history.
+		scannedThrough time.Time
 	}
 
 	collectionStartedAt := time.Now()
@@ -144,13 +154,19 @@ func (e *Scraper) sampleActivity(ctx context.Context, sink SampleSink, sampledAt
 		go func() {
 			defer wg.Done()
 			started := time.Now()
-			samples, err := e.scrapeActivitySamples(database, sampledAt)
+			samples, scannedThrough, err := e.scrapeActivitySamples(database, sampledAt)
 			if err != nil {
 				if !database.quarantineConnectionFailure(err) {
 					database.suspendActivity(err)
 				}
 			}
-			results <- result{database: database.Name, duration: time.Since(started), samples: samples, err: err}
+			results <- result{
+				database:       database.Name,
+				duration:       time.Since(started),
+				samples:        samples,
+				err:            err,
+				scannedThrough: scannedThrough,
+			}
 		}()
 	}
 	wg.Wait()
@@ -179,6 +195,9 @@ func (e *Scraper) sampleActivity(ctx context.Context, sink SampleSink, sampledAt
 		}
 		statuses = append(statuses, newScrapeStatusWithDuration(sampledAt, result.database, "activity", result.duration, len(result.samples), nil))
 		performance.DatabaseActivity = append(performance.DatabaseActivity, result.samples...)
+		if !result.scannedThrough.IsZero() && result.scannedThrough.After(latestASH[result.database]) {
+			latestASH[result.database] = result.scannedThrough
+		}
 		for _, sample := range result.samples {
 			if sample.SampleSource == "ASH" && sample.SampleTime.After(latestASH[result.database]) {
 				latestASH[result.database] = sample.SampleTime
@@ -216,13 +235,40 @@ func (e *Scraper) sampleActivity(ctx context.Context, sink SampleSink, sampledAt
 	}
 }
 
-func (e *Scraper) scrapeActivitySamples(d *Database, sampledAt time.Time) ([]DatabaseActivitySample, error) {
+// scrapeActivitySamples returns the collected samples and, for history-replay
+// sources, the upper bound of the window that was scanned.
+func (e *Scraper) scrapeActivitySamples(d *Database, sampledAt time.Time) ([]DatabaseActivitySample, time.Time, error) {
 	switch e.Performance.Activity.GetSource() {
 	case "ash":
 		return e.scrapeASHSamples(d, sampledAt)
 	default:
-		return e.scrapeSessionActivitySamples(d, sampledAt)
+		samples, err := e.scrapeSessionActivitySamples(d, sampledAt)
+		return samples, time.Time{}, err
 	}
+}
+
+// activityScanWindow bounds one ASH catch-up pass. It mirrors the HARM
+// diagnostic scan window: never scan past now, never advance more than
+// maxAdvance in a single pass, and re-read overlap so a sample that arrives
+// late relative to the previous watermark is still collected.
+func activityScanWindow(
+	now time.Time,
+	watermark time.Time,
+	found bool,
+	maxAdvance time.Duration,
+	overlap time.Duration,
+) (time.Time, time.Time) {
+	if !found {
+		return now.Add(-maxAdvance), now
+	}
+	if watermark.After(now) {
+		watermark = now
+	}
+	through := watermark.Add(maxAdvance)
+	if through.After(now) {
+		through = now
+	}
+	return watermark.Add(-overlap), through
 }
 
 func (e *Scraper) scrapeSessionActivitySamples(d *Database, sampledAt time.Time) ([]DatabaseActivitySample, error) {
@@ -290,21 +336,18 @@ func (e *Scraper) scrapeSessionActivitySamples(d *Database, sampledAt time.Time)
 	return samples, rows.Err()
 }
 
-func (e *Scraper) scrapeASHSamples(d *Database, sampledAt time.Time) ([]DatabaseActivitySample, error) {
+func (e *Scraper) scrapeASHSamples(d *Database, sampledAt time.Time) ([]DatabaseActivitySample, time.Time, error) {
 	e.activityWatermarkMu.Lock()
-	since, ok := e.activityWatermarks[d.Name]
+	watermark, found := e.activityWatermarks[d.Name]
 	e.activityWatermarkMu.Unlock()
-	if !ok {
-		since = sampledAt.Add(-2 * time.Minute)
-	} else {
-		since = since.Add(-e.Performance.Activity.GetInterval())
-	}
+	since, through := activityScanWindow(sampledAt, watermark, found,
+		activityMaxScanAdvance, e.Performance.Activity.GetInterval())
 
 	ctx, cancel := context.WithTimeout(context.Background(), e.Performance.Activity.GetQueryTimeout())
 	defer cancel()
-	rows, unlock, err := d.QueryContext(ctx, ashActivityQuery, since)
+	rows, unlock, err := queryRowsContext(ctx, d, ashActivityQuery, since, through)
 	if err != nil {
-		return nil, activityQueryError(ctx, err)
+		return nil, time.Time{}, err
 	}
 	defer unlock()
 	defer rows.Close()
@@ -328,7 +371,7 @@ func (e *Scraper) scrapeASHSamples(d *Database, sampledAt time.Time) ([]Database
 			&pga, &temp, &conID, &usecs, &planHash, &fullPlanHash, &planLineID,
 			&serviceHash, &clientID,
 		); err != nil {
-			return nil, err
+			return nil, time.Time{}, err
 		}
 		sample.CollectedAt = sampledAt
 		sample.Database = d.Name
@@ -367,7 +410,12 @@ func (e *Scraper) scrapeASHSamples(d *Database, sampledAt time.Time) ([]Database
 		sample.SampleSource = "ASH"
 		samples = append(samples, sample)
 	}
-	return samples, rows.Err()
+	// Only advance the watermark when the whole window was read, so a partial
+	// read cannot skip rows that were never collected.
+	if err := rows.Err(); err != nil {
+		return nil, time.Time{}, err
+	}
+	return samples, through, nil
 }
 
 func activityQueryError(ctx context.Context, err error) error {

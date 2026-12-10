@@ -39,6 +39,12 @@ performance:
     source: session
     interval: 2s
     queryTimeout: 2s
+  sessions:
+    ## Full GV$SESSION census, including idle sessions. Waiting sessions
+    ## are sampled by performance.activity; this records connection
+    ## demographics, so it does not need the scrape interval.
+    enabled: true
+    interval: 2m
   sqlPlans:
     ## Collect SQL text and cached plans for top elapsed-time interval consumers.
     enabled: true

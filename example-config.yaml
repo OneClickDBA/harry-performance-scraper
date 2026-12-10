@@ -81,6 +81,15 @@ performance:
     source: session
     interval: 2s
     queryTimeout: 2s
+  sessions:
+    ## Full GV$SESSION census, including idle sessions. This is demographic
+    ## data (who is connected, from where, since when), not performance data:
+    ## waiting sessions are sampled far more often by performance.activity, and
+    ## per-instance session counts come from the operational collector.
+    ## Raise this interval on databases with large connection pools; most of
+    ## the rows it produces are idle sessions.
+    enabled: true
+    interval: 2m
   sqlPlans:
     ## Collect SQL text and cached plans for top elapsed-time interval consumers.
     enabled: true

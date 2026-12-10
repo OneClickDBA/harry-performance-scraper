@@ -144,9 +144,17 @@ func (e *Scraper) ScrapePerformanceSamples(d *Database, tick *time.Time) (Perfor
 	} else {
 		e.recordSQLConsumerDeltas(d.Name, sqlSamples)
 	}
-	sessionSamples, sessionErr := e.scrapeSessionSamples(d, collectedAt, timeout)
-	if sessionErr != nil {
-		sessionErr = fmt.Errorf("scrape session performance: %w", sessionErr)
+	// The census is demographic data on its own cadence. Blocking sessions stay
+	// on every pass: that query is already filtered to blocked sessions only, so
+	// it is small and lock chains are exactly what needs scrape-interval
+	// resolution.
+	var sessionSamples []SessionSample
+	var sessionErr error
+	if e.shouldCollectSessionCensus(d.Name, collectedAt) {
+		sessionSamples, sessionErr = e.scrapeSessionSamples(d, collectedAt, timeout)
+		if sessionErr != nil {
+			sessionErr = fmt.Errorf("scrape session performance: %w", sessionErr)
+		}
 	}
 	blockingSamples, blockingErr := e.scrapeBlockingSessionSamples(d, collectedAt, timeout)
 	if blockingErr != nil {
@@ -197,6 +205,27 @@ func (e *Scraper) ScrapePerformanceSamples(d *Database, tick *time.Time) (Perfor
 		Sessions:         sessionSamples,
 		BlockingSessions: blockingSamples,
 	}, errors.Join(err, sqlPlanErr, sessionErr, blockingErr)
+}
+
+// shouldCollectSessionCensus rate-limits the full GV$SESSION census to its own
+// interval. It mirrors shouldCollectOperational so both slow collectors behave
+// identically when a scrape pass is late or skipped.
+func (e *Scraper) shouldCollectSessionCensus(database string, collectedAt time.Time) bool {
+	if e.MetricsConfiguration == nil || !e.Performance.Sessions.GetEnabled() {
+		return false
+	}
+
+	e.sessionCensusMu.Lock()
+	defer e.sessionCensusMu.Unlock()
+	if e.lastSessionCensus == nil {
+		e.lastSessionCensus = map[string]time.Time{}
+	}
+	last, ok := e.lastSessionCensus[database]
+	if ok && collectedAt.Before(last.Add(e.Performance.Sessions.GetInterval())) {
+		return false
+	}
+	e.lastSessionCensus[database] = collectedAt
+	return true
 }
 
 func (e *Scraper) shouldCollectSQLDetails(database string, collectedAt time.Time) bool {
@@ -476,10 +505,7 @@ func (e *Scraper) scrapeSQLPlans(d *Database, collectedAt time.Time, candidates 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	query, args := buildSQLPlanQuery(candidates)
-	rows, unlock, err := d.QueryContext(ctx, query, args...)
-	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("Oracle query timed out")
-	}
+	rows, unlock, err := queryRowsContext(ctx, d, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -555,10 +581,7 @@ func (e *Scraper) scrapeSQLSamples(d *Database, collectedAt time.Time, timeout t
 	if lookback < time.Minute {
 		lookback = time.Minute
 	}
-	rows, unlock, err := d.QueryContext(ctx, sqlPerformanceQuery, lookback.Seconds())
-	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("Oracle query timed out")
-	}
+	rows, unlock, err := queryRowsContext(ctx, d, sqlPerformanceQuery, lookback.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -636,11 +659,8 @@ func (e *Scraper) scrapeSQLDetails(d *Database, collectedAt time.Time, sqlIDs []
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	query, args := buildSQLDetailQuery(sqlIDs)
-	rows, unlock, err := d.QueryContext(ctx, query, args...)
+	rows, unlock, err := queryRowsContext(ctx, d, query, args...)
 	if err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("Oracle query timed out")
-		}
 		return nil, err
 	}
 	defer unlock()
@@ -673,10 +693,7 @@ func (e *Scraper) scrapeSessionSamples(d *Database, collectedAt time.Time, timeo
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	rows, unlock, err := d.QueryContext(ctx, sessionPerformanceQuery)
-	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("Oracle query timed out")
-	}
+	rows, unlock, err := queryRowsContext(ctx, d, sessionPerformanceQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -745,10 +762,7 @@ func (e *Scraper) scrapeBlockingSessionSamples(d *Database, collectedAt time.Tim
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	rows, unlock, err := d.QueryContext(ctx, blockingSessionPerformanceQuery)
-	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("Oracle query timed out")
-	}
+	rows, unlock, err := queryRowsContext(ctx, d, blockingSessionPerformanceQuery)
 	if err != nil {
 		return nil, err
 	}
