@@ -51,6 +51,7 @@ type Sink struct {
 	diagnosticEventsTable     pgx.Identifier
 	diagnosticCheckpointTable pgx.Identifier
 	harmIncidentsTable        pgx.Identifier
+	harmIncidentEventsTable   pgx.Identifier
 	harmHistoryTable          pgx.Identifier
 	retentionMu               sync.Mutex
 	lastRetentionCleanup      time.Time
@@ -122,6 +123,7 @@ func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfi
 		diagnosticEventsTable:     siblingIdentifier(sqlSamplesTable, "oracle_diagnostic_alert_events"),
 		diagnosticCheckpointTable: siblingIdentifier(sqlSamplesTable, "oracle_diagnostic_alert_checkpoints"),
 		harmIncidentsTable:        siblingIdentifier(sqlSamplesTable, "harm_incidents"),
+		harmIncidentEventsTable:   siblingIdentifier(sqlSamplesTable, "harm_incident_events"),
 		harmHistoryTable:          siblingIdentifier(sqlSamplesTable, "harm_incident_history"),
 		pendingIngest:             make(map[repositoryIngestKey]repositoryIngestCounts),
 		ingestFlushInterval:       repositoryIngestFlushInterval,
@@ -143,6 +145,7 @@ func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfi
 	s.diagnosticEventsTable = qualifyIdentifier(s.diagnosticEventsTable, currentSchema)
 	s.diagnosticCheckpointTable = qualifyIdentifier(s.diagnosticCheckpointTable, currentSchema)
 	s.harmIncidentsTable = qualifyIdentifier(s.harmIncidentsTable, currentSchema)
+	s.harmIncidentEventsTable = qualifyIdentifier(s.harmIncidentEventsTable, currentSchema)
 	s.harmHistoryTable = qualifyIdentifier(s.harmHistoryTable, currentSchema)
 	if cfg.GetAutoMigrate() {
 		if err := s.Migrate(ctx); err != nil {
@@ -475,13 +478,18 @@ func (s *Sink) harmSchemaDDL() string {
 	checkpoints := s.diagnosticCheckpointTable.Sanitize()
 	incidents := s.harmIncidentsTable.Sanitize()
 	history := s.harmHistoryTable.Sanitize()
+	incidentEvents := s.harmIncidentEventsTable.Sanitize()
 	acknowledge := siblingIdentifier(s.harmIncidentsTable, "harm_acknowledge_incident").Sanitize()
 	resolve := siblingIdentifier(s.harmIncidentsTable, "harm_resolve_incident").Sanitize()
-	// Identity gained problem_key. "create index if not exists" would keep an
-	// existing index with the old definition, so the superseded one is dropped
-	// by name before the replacement is created.
-	supersededIdentityIndex := siblingIdentifier(
-		s.harmIncidentsTable, "harm_incidents_one_unresolved_key_idx").Sanitize()
+	// Identity gained problem_key and then fault_signature. "create index if
+	// not exists" would keep an existing index with the old definition, so each
+	// superseded name is dropped before the replacement is created.
+	supersededIdentityIndexes := strings.Join([]string{
+		"drop index if exists " + siblingIdentifier(
+			s.harmIncidentsTable, "harm_incidents_one_unresolved_key_idx").Sanitize() + ";",
+		"drop index if exists " + siblingIdentifier(
+			s.harmIncidentsTable, "harm_incidents_unresolved_identity_idx").Sanitize() + ";",
+	}, "\n")
 	return fmt.Sprintf(`
 create table if not exists %s (
 	event_time timestamptz not null,
@@ -497,10 +505,12 @@ create table if not exists %s (
 	message_level bigint,
 	message_id text,
 	problem_key text,
+	fault_signature text,
 	message_text text not null,
 	incident_id bigint,
 	primary key (event_time, event_id)
 ) partition by range (event_time);
+alter table %s add column if not exists fault_signature text;
 
 create index if not exists oracle_diagnostic_alert_events_database_time_idx
 	on %s (source_database, event_time desc);
@@ -515,6 +525,7 @@ create table if not exists %s (
 	container_name text,
 	ora_code text not null,
 	problem_key text,
+	fault_signature text,
 	first_seen_at timestamptz not null,
 	last_seen_at timestamptz not null,
 	occurrence_count bigint not null default 1,
@@ -529,10 +540,12 @@ create table if not exists %s (
 	updated_at timestamptz not null default current_timestamp
 );
 
-drop index if exists %s;
-create unique index if not exists harm_incidents_unresolved_identity_idx
+alter table %s add column if not exists fault_signature text;
+
+%s
+create unique index if not exists harm_incidents_active_identity_idx
 	on %s (source_database, inst_id, coalesce(con_id, -1), ora_code,
-		coalesce(problem_key, ''))
+		coalesce(problem_key, ''), coalesce(fault_signature, ''))
 	where state in ('OPEN', 'ACKNOWLEDGED');
 create index if not exists harm_incidents_state_last_seen_idx
 	on %s (state, last_seen_at desc);
@@ -551,6 +564,21 @@ create table if not exists %s (
 
 create index if not exists harm_incident_history_incident_idx
 	on %s (incident_id, transitioned_at);
+
+-- One alert-log entry can report a cascade of unrelated errors, so evidence
+-- links to incidents many-to-many. The event row stays a faithful copy of what
+-- Oracle wrote; this table records which incidents it is evidence for.
+create table if not exists %s (
+	event_time timestamptz not null,
+	event_id text not null,
+	incident_id bigint not null,
+	ora_code text not null,
+	fault_signature text,
+	primary key (event_time, event_id, incident_id)
+) partition by range (event_time);
+
+create index if not exists harm_incident_events_incident_idx
+	on %s (incident_id, event_time desc);
 
 create table if not exists %s (
 	source_database text primary key,
@@ -648,10 +676,10 @@ $function$;
 
 revoke all on function %s(bigint, bigint, text, text) from public;
 revoke all on function %s(bigint, bigint, text, text) from public;
-`, events, events, events,
-		incidents, supersededIdentityIndex, incidents, incidents,
+`, events, events, events, events,
+		incidents, incidents, supersededIdentityIndexes, incidents, incidents,
 		history, incidents, history,
-		checkpoints,
+		incidentEvents, incidentEvents, checkpoints,
 		acknowledge, incidents, incidents, history,
 		resolve, incidents, incidents, history,
 		acknowledge, resolve)
@@ -1466,17 +1494,25 @@ func (s *Sink) writeDiagnosticEvents(
 	insertEvent := fmt.Sprintf(`insert into %s (
 	event_time, event_id, collected_at, source_database, inst_id, con_id,
 	container_name, record_id, ora_code, message_type, message_level, message_id,
-	problem_key, message_text
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	problem_key, fault_signature, message_text
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 on conflict (event_time, event_id) do nothing`, s.diagnosticEventsTable.Sanitize())
+	// The event row keeps naming its primary incident, so existing queries over
+	// this table are unaffected by the many-to-many link.
 	linkEvent := fmt.Sprintf(`update %s set incident_id = $1
 where event_time = $2 and event_id = $3`, s.diagnosticEventsTable.Sanitize())
+	linkIncident := fmt.Sprintf(`insert into %s (
+	event_time, event_id, incident_id, ora_code, fault_signature
+) values ($1, $2, $3, $4, $5)
+on conflict (event_time, event_id, incident_id) do nothing`,
+		s.harmIncidentEventsTable.Sanitize())
 
 	for _, event := range events {
 		result, err := tx.Exec(ctx, insertEvent,
 			event.EventTime, event.EventID, event.CollectedAt, event.Database, event.InstID,
 			event.ConID, event.ContainerName, event.RecordID, event.ORACode, event.MessageType,
-			event.MessageLevel, event.MessageID, event.ProblemKey, event.MessageText)
+			event.MessageLevel, event.MessageID, event.ProblemKey, event.FaultSignature,
+			event.MessageText)
 		if err != nil {
 			return fmt.Errorf("insert Oracle diagnostic event %s: %w", event.EventID, err)
 		}
@@ -1484,15 +1520,45 @@ where event_time = $2 and event_id = $3`, s.diagnosticEventsTable.Sanitize())
 			continue
 		}
 
-		incidentID, err := s.recordDiagnosticOccurrence(ctx, tx, event)
-		if err != nil {
-			return err
+		faults := event.Faults
+		if len(faults) == 0 {
+			// Defensive: an event built outside the collector still has to open
+			// the incident its primary code names, rather than vanish.
+			faults = []collector.DiagnosticFault{{ORACode: event.ORACode}}
+			if event.FaultSignature != nil {
+				faults[0].FaultSignature = *event.FaultSignature
+			}
 		}
-		if _, err := tx.Exec(ctx, linkEvent, incidentID, event.EventTime, event.EventID); err != nil {
-			return fmt.Errorf("link Oracle diagnostic event %s to incident %d: %w", event.EventID, incidentID, err)
+		for index, fault := range faults {
+			incidentID, err := s.recordDiagnosticOccurrence(ctx, tx, event, fault)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, linkIncident, event.EventTime, event.EventID,
+				incidentID, fault.ORACode, nullableFaultSignature(fault.FaultSignature)); err != nil {
+				return fmt.Errorf("link Oracle diagnostic event %s to incident %d: %w",
+					event.EventID, incidentID, err)
+			}
+			if index > 0 {
+				continue
+			}
+			if _, err := tx.Exec(ctx, linkEvent, incidentID, event.EventTime, event.EventID); err != nil {
+				return fmt.Errorf("record primary incident %d for Oracle diagnostic event %s: %w",
+					incidentID, event.EventID, err)
+			}
 		}
 	}
 	return nil
+}
+
+// nullableFaultSignature keeps the column null rather than empty when a fault
+// carries no arguments, so that identity comparisons stay consistent with the
+// coalesce used in the unique index.
+func nullableFaultSignature(signature string) *string {
+	if signature == "" {
+		return nil
+	}
+	return &signature
 }
 
 // errDiagnosticIncidentRaced reports that the active incident an occurrence
@@ -1510,9 +1576,10 @@ func (s *Sink) recordDiagnosticOccurrence(
 	ctx context.Context,
 	tx pgx.Tx,
 	event collector.DiagnosticAlertEvent,
+	fault collector.DiagnosticFault,
 ) (int64, error) {
 	for attempt := 0; attempt < diagnosticOccurrenceAttempts; attempt++ {
-		incidentID, err := s.attachDiagnosticOccurrence(ctx, tx, event)
+		incidentID, err := s.attachDiagnosticOccurrence(ctx, tx, event, fault)
 		if err == nil {
 			return incidentID, nil
 		}
@@ -1521,7 +1588,7 @@ func (s *Sink) recordDiagnosticOccurrence(
 		}
 	}
 	return 0, fmt.Errorf("record HARM occurrence for %s/%s: %w",
-		event.Database, event.ORACode, errDiagnosticIncidentRaced)
+		event.Database, fault.ORACode, errDiagnosticIncidentRaced)
 }
 
 // attachDiagnosticOccurrence joins one event to its incident. Active incident
@@ -1532,8 +1599,10 @@ func (s *Sink) attachDiagnosticOccurrence(
 	ctx context.Context,
 	tx pgx.Tx,
 	event collector.DiagnosticAlertEvent,
+	fault collector.DiagnosticFault,
 ) (int64, error) {
 	incidents := s.harmIncidentsTable.Sanitize()
+	faultSignature := nullableFaultSignature(fault.FaultSignature)
 	var incidentID int64
 
 	// An event timestamped at or before a prior resolution is delayed evidence,
@@ -1541,10 +1610,11 @@ func (s *Sink) attachDiagnosticOccurrence(
 	lateQuery := fmt.Sprintf(`select incident_id from %s
 where source_database = $1 and inst_id = $2 and con_id is not distinct from $3
 	and ora_code = $4 and coalesce(problem_key, '') = coalesce($5, '')
-	and state = 'RESOLVED' and resolved_at >= $6
+	and coalesce(fault_signature, '') = coalesce($6, '')
+	and state = 'RESOLVED' and resolved_at >= $7
 order by resolved_at desc limit 1 for update`, incidents)
 	err := tx.QueryRow(ctx, lateQuery, event.Database, event.InstID, event.ConID,
-		event.ORACode, event.ProblemKey, event.EventTime).Scan(&incidentID)
+		fault.ORACode, event.ProblemKey, faultSignature, event.EventTime).Scan(&incidentID)
 	if err == nil {
 		update := fmt.Sprintf(`update %s set
 		first_seen_at = least(first_seen_at, $2),
@@ -1564,15 +1634,15 @@ order by resolved_at desc limit 1 for update`, incidents)
 
 	insert := fmt.Sprintf(`insert into %s (
 		source_database, inst_id, con_id, container_name, ora_code, problem_key,
-		first_seen_at, last_seen_at, occurrence_count, latest_message
-	) values ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8)
+		fault_signature, first_seen_at, last_seen_at, occurrence_count, latest_message
+	) values ($1, $2, $3, $4, $5, $6, $7, $8, $8, 1, $9)
 	on conflict (source_database, inst_id, (coalesce(con_id, -1)), ora_code,
-			(coalesce(problem_key, '')))
+			(coalesce(problem_key, '')), (coalesce(fault_signature, '')))
 		where state in ('OPEN', 'ACKNOWLEDGED') do nothing
 	returning incident_id`, incidents)
 	err = tx.QueryRow(ctx, insert, event.Database, event.InstID, event.ConID,
-		event.ContainerName, event.ORACode, event.ProblemKey, event.EventTime,
-		event.MessageText).Scan(&incidentID)
+		event.ContainerName, fault.ORACode, event.ProblemKey, faultSignature,
+		event.EventTime, event.MessageText).Scan(&incidentID)
 	if err == nil {
 		history := fmt.Sprintf(`insert into %s
 			(incident_id, action, from_state, to_state)
@@ -1583,10 +1653,11 @@ order by resolved_at desc limit 1 for update`, incidents)
 		return incidentID, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return 0, fmt.Errorf("create HARM incident for %s/%s: %w", event.Database, event.ORACode, err)
+		return 0, fmt.Errorf("create HARM incident for %s/%s: %w", event.Database, fault.ORACode, err)
 	}
 
-	// problem_key is identity now, so it is matched instead of overwritten.
+	// problem_key and fault_signature are identity now, so they are matched
+	// instead of overwritten.
 	update := fmt.Sprintf(`update %s set
 		first_seen_at = least(first_seen_at, $5),
 		last_seen_at = greatest(last_seen_at, $5),
@@ -1596,18 +1667,19 @@ order by resolved_at desc limit 1 for update`, incidents)
 		updated_at = current_timestamp
 	where source_database = $1 and inst_id = $2 and con_id is not distinct from $3
 		and ora_code = $8 and coalesce(problem_key, '') = coalesce($7, '')
+		and coalesce(fault_signature, '') = coalesce($9, '')
 		and state in ('OPEN', 'ACKNOWLEDGED')
 	returning incident_id`, incidents)
 	err = tx.QueryRow(ctx, update, event.Database, event.InstID, event.ConID,
 		event.ContainerName, event.EventTime, event.MessageText, event.ProblemKey,
-		event.ORACode).Scan(&incidentID)
+		fault.ORACode, faultSignature).Scan(&incidentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The insert was blocked by an active incident that an operator resolved
 		// before this statement ran. Nothing is wrong; retry resolves it.
 		return 0, errDiagnosticIncidentRaced
 	}
 	if err != nil {
-		return 0, fmt.Errorf("update active HARM incident for %s/%s: %w", event.Database, event.ORACode, err)
+		return 0, fmt.Errorf("update active HARM incident for %s/%s: %w", event.Database, fault.ORACode, err)
 	}
 	return incidentID, nil
 }
@@ -3033,6 +3105,11 @@ func (s *Sink) ensureWritePartitions(ctx context.Context, tx pgx.Tx, batch colle
 	if err := ensureDailyPartitions(ctx, tx, s.diagnosticEventsTable, diagnosticTimes); err != nil {
 		return fmt.Errorf("ensure Oracle diagnostic event partitions: %w", err)
 	}
+	// The incident link is partitioned on the same event_time, so it expires
+	// together with the evidence it refers to.
+	if err := ensureDailyPartitions(ctx, tx, s.harmIncidentEventsTable, diagnosticTimes); err != nil {
+		return fmt.Errorf("ensure HARM incident link partitions: %w", err)
+	}
 
 	operationalTables := []struct {
 		table pgx.Identifier
@@ -3310,6 +3387,7 @@ func (s *Sink) partitionedTables() []pgx.Identifier {
 		s.runtimeSamplesTable,
 		s.repositoryIngestTable,
 		s.diagnosticEventsTable,
+		s.harmIncidentEventsTable,
 	}
 }
 

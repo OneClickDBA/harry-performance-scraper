@@ -1,106 +1,539 @@
 {
-  "annotations": { "list": [] },
+  "annotations": {
+    "list": []
+  },
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
   "id": null,
   "links": [
-    { "icon": "backward", "tags": [], "targetBlank": false, "title": "Back to HARM Incidents", "type": "link", "url": "/d/harm-oracle-incidents/harm-oracle-incidents?var-incident_state=unresolved&${__url_time_range}" }
+    {
+      "icon": "backward",
+      "tags": [],
+      "targetBlank": false,
+      "title": "Back to HARM Incidents",
+      "type": "link",
+      "url": "/d/harm-oracle-incidents/harm-oracle-incidents?var-incident_state=unresolved&${__url_time_range}"
+    }
   ],
   "panels": [
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "The selected persistent incident. Raw diagnostic evidence is never changed or deleted by acknowledge or resolve operations.",
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "state" }, "properties": [{ "id": "custom.cellOptions", "value": { "mode": "color-background" } }, { "id": "mappings", "value": [{ "options": { "ACKNOWLEDGED": { "color": "yellow" }, "OPEN": { "color": "red" }, "RESOLVED": { "color": "green" } }, "type": "value" }] }] }, { "matcher": { "id": "byName", "options": "latest_message" }, "properties": [{ "id": "custom.width", "value": 600 }] }] },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "ACKNOWLEDGED": {
+                        "color": "yellow"
+                      },
+                      "OPEN": {
+                        "color": "red"
+                      },
+                      "RESOLVED": {
+                        "color": "green"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "latest_message"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 600
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
       "id": 1,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select incident_id, state, source_database, inst_id, con_id, container_name, ora_code, problem_key, first_seen_at, last_seen_at, occurrence_count, latest_message, acknowledged_at, acknowledged_by_login, resolved_at, resolved_by_login from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select incident_id, state, source_database, inst_id, con_id, container_name, ora_code, problem_key, first_seen_at, last_seen_at, occurrence_count, latest_message, acknowledged_at, acknowledged_by_login, resolved_at, resolved_by_login from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint",
+          "refId": "A"
+        }
+      ],
       "title": "Selected HARM Incident",
       "type": "table"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Choose an operation. The next screen requires a second, explicit confirmation before PostgreSQL can change incident state.",
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "action" }, "properties": [{ "id": "links", "value": [{ "targetBlank": false, "title": "Continue", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${incident_id:raw}&var-command=${__data.fields[\"command\"]}&${__url_time_range}" }] }, { "id": "custom.cellOptions", "value": { "type": "color-text" } }] }, { "matcher": { "id": "byName", "options": "command" }, "properties": [{ "id": "custom.hidden", "value": true }] }] },
-      "gridPos": { "h": 5, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "action"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "targetBlank": false,
+                    "title": "Continue",
+                    "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${incident_id:raw}&var-command=${__data.fields[\"command\"]}&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "command"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
       "id": 2,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": false },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select 'Acknowledge incident' as action, 'CONFIRM_ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'VIEW' union all select 'Resolve incident', 'CONFIRM_RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} = 'VIEW'", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select 'Acknowledge incident' as action, 'CONFIRM_ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'VIEW' union all select 'Resolve incident', 'CONFIRM_RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} = 'VIEW'",
+          "refId": "A"
+        }
+      ],
       "title": "Available Actions",
       "type": "table"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "This is the deliberate confirmation step. Selecting the link invokes one constrained, idempotent PostgreSQL function through an ordinary datasource SELECT.",
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "confirmation" }, "properties": [{ "id": "links", "value": [{ "targetBlank": false, "title": "Confirm operation", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${incident_id:raw}&var-command=${__data.fields[\"command\"]}&${__url_time_range}" }] }, { "id": "custom.cellOptions", "value": { "mode": "color-background" } }] }, { "matcher": { "id": "byName", "options": "command" }, "properties": [{ "id": "custom.hidden", "value": true }] }] },
-      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "confirmation"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "targetBlank": false,
+                    "title": "Confirm operation",
+                    "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${incident_id:raw}&var-command=${__data.fields[\"command\"]}&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "command"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
       "id": 3,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "noValue": "No confirmation pending", "showHeader": false },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select 'CONFIRM ACKNOWLEDGE' as confirmation, 'ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'CONFIRM_ACKNOWLEDGE' union all select 'CONFIRM RESOLUTION', 'RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} = 'CONFIRM_RESOLVE'", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "noValue": "No confirmation pending",
+        "showHeader": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select 'CONFIRM ACKNOWLEDGE' as confirmation, 'ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'CONFIRM_ACKNOWLEDGE' union all select 'CONFIRM RESOLUTION', 'RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} = 'CONFIRM_RESOLVE'",
+          "refId": "A"
+        }
+      ],
       "title": "Explicit Confirmation",
       "type": "table"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "The database function validates the exact confirmation token and serializes the state transition. Reloading this dashboard is safe: repeated operations return an already-applied result without adding another audit transition.",
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "outcome" }, "properties": [{ "id": "custom.cellOptions", "value": { "mode": "color-background" } }, { "id": "mappings", "value": [{ "options": { "ACKNOWLEDGED": { "color": "yellow" }, "ALREADY_ACKNOWLEDGED": { "color": "yellow" }, "ALREADY_RESOLVED": { "color": "green" }, "CONFIRMATION_REQUIRED": { "color": "orange" }, "NO_ACTION": { "color": "blue" }, "NOT_FOUND": { "color": "red" }, "RESOLVED": { "color": "green" } }, "type": "value" }] }] }] },
-      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 13 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "outcome"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "ACKNOWLEDGED": {
+                        "color": "yellow"
+                      },
+                      "ALREADY_ACKNOWLEDGED": {
+                        "color": "yellow"
+                      },
+                      "ALREADY_RESOLVED": {
+                        "color": "green"
+                      },
+                      "CONFIRMATION_REQUIRED": {
+                        "color": "orange"
+                      },
+                      "NO_ACTION": {
+                        "color": "blue"
+                      },
+                      "NOT_FOUND": {
+                        "color": "red"
+                      },
+                      "RESOLVED": {
+                        "color": "green"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
       "id": 4,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select outcome, result_incident_id as incident_id, result_state as state from harm_acknowledge_incident(${incident_id:sqlstring}::bigint, nullif('${__user.id}', '')::bigint, ${__user.login:sqlstring}, ${command:sqlstring}) where ${command:sqlstring} = 'ACKNOWLEDGE' union all select outcome, result_incident_id, result_state from harm_resolve_incident(${incident_id:sqlstring}::bigint, nullif('${__user.id}', '')::bigint, ${__user.login:sqlstring}, ${command:sqlstring}) where ${command:sqlstring} = 'RESOLVE' union all select 'NO_ACTION', ${incident_id:sqlstring}::bigint, state from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and ${command:sqlstring} not in ('ACKNOWLEDGE', 'RESOLVE')", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select outcome, result_incident_id as incident_id, result_state as state from harm_acknowledge_incident(${incident_id:sqlstring}::bigint, nullif('${__user.id}', '')::bigint, ${__user.login:sqlstring}, ${command:sqlstring}) where ${command:sqlstring} = 'ACKNOWLEDGE' union all select outcome, result_incident_id, result_state from harm_resolve_incident(${incident_id:sqlstring}::bigint, nullif('${__user.id}', '')::bigint, ${__user.login:sqlstring}, ${command:sqlstring}) where ${command:sqlstring} = 'RESOLVE' union all select 'NO_ACTION', ${incident_id:sqlstring}::bigint, state from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and ${command:sqlstring} not in ('ACKNOWLEDGE', 'RESOLVE')",
+          "refId": "A"
+        }
+      ],
       "title": "Action Result",
       "type": "table"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "transitioned_at" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }] },
-      "gridPos": { "h": 8, "w": 10, "x": 0, "y": 18 },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transitioned_at"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 0,
+        "y": 18
+      },
       "id": 5,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select transitioned_at, action, from_state, to_state, claimed_grafana_user_id, claimed_grafana_login, database_session_user from harm_incident_history where incident_id = ${incident_id:sqlstring}::bigint order by transitioned_at", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select transitioned_at, action, from_state, to_state, claimed_grafana_user_id, claimed_grafana_login, database_session_user from harm_incident_history where incident_id = ${incident_id:sqlstring}::bigint order by transitioned_at",
+          "refId": "A"
+        }
+      ],
       "title": "Incident Transition History",
       "type": "table"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "event_time" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }] }, { "matcher": { "id": "byName", "options": "message_text" }, "properties": [{ "id": "custom.width", "value": 700 }] }] },
-      "gridPos": { "h": 8, "w": 14, "x": 10, "y": 18 },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "event_time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "message_text"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 700
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 14,
+        "x": 10,
+        "y": 18
+      },
       "id": 6,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select event_time, record_id, ora_code, message_type, message_level, problem_key, message_text from oracle_diagnostic_alert_events where incident_id = ${incident_id:sqlstring}::bigint order by event_time desc limit 1000", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select e.event_time, e.record_id, coalesce(l.ora_code, e.ora_code) as ora_code, e.message_type, e.message_level, e.problem_key, e.message_text from oracle_diagnostic_alert_events e left join harm_incident_events l on l.event_time = e.event_time and l.event_id = e.event_id and l.incident_id = ${incident_id:sqlstring}::bigint where l.incident_id is not null or e.incident_id = ${incident_id:sqlstring}::bigint order by e.event_time desc limit 1000",
+          "refId": "A"
+        }
+      ],
       "title": "Immutable Diagnostic Evidence",
       "type": "table"
     }
   ],
   "refresh": false,
   "schemaVersion": 41,
-  "tags": ["harry", "harm", "incident action"],
+  "tags": [
+    "harry",
+    "harm",
+    "incident action"
+  ],
   "templating": {
     "list": [
-      { "current": { "selected": false, "text": "0", "value": "0" }, "hide": 2, "label": "Incident ID", "name": "incident_id", "options": [], "query": "0", "skipUrlSync": false, "type": "textbox" },
-      { "current": { "selected": false, "text": "VIEW", "value": "VIEW" }, "hide": 2, "label": "Command", "name": "command", "options": [], "query": "VIEW", "skipUrlSync": false, "type": "textbox" }
+      {
+        "current": {
+          "selected": false,
+          "text": "0",
+          "value": "0"
+        },
+        "hide": 2,
+        "label": "Incident ID",
+        "name": "incident_id",
+        "options": [],
+        "query": "0",
+        "skipUrlSync": false,
+        "type": "textbox"
+      },
+      {
+        "current": {
+          "selected": false,
+          "text": "VIEW",
+          "value": "VIEW"
+        },
+        "hide": 2,
+        "label": "Command",
+        "name": "command",
+        "options": [],
+        "query": "VIEW",
+        "skipUrlSync": false,
+        "type": "textbox"
+      }
     ]
   },
-  "time": { "from": "now-24h", "to": "now" },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
   "timepicker": {},
   "timezone": "browser",
   "title": "HARM - Incident Action",

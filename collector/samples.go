@@ -256,7 +256,26 @@ type DiagnosticAlertEvent struct {
 	MessageLevel  *int64
 	MessageID     *string
 	ProblemKey    *string
-	MessageText   string
+	// ORACode and FaultSignature describe the primary fault, which is the first
+	// one in the message. They are kept so that one event row still names an
+	// error, and so existing queries over this table keep working.
+	// FaultSignature is derived by Harry, not reported by Oracle: it separates
+	// two faults that share an ORA code when Oracle leaves PROBLEM_KEY null.
+	FaultSignature *string
+	// Faults holds every distinct fault found in the message. One alert-log
+	// entry routinely reports a cascade, for example an ORA-00604 wrapper
+	// around the ORA-01653 that actually caused it, and each of those is a
+	// separate incident an operator has to see.
+	Faults      []DiagnosticFault
+	MessageText string
+}
+
+// DiagnosticFault is one Oracle error reported inside a diagnostic message,
+// paired with the arguments that belong to that error rather than to another
+// error in the same message.
+type DiagnosticFault struct {
+	ORACode        string
+	FaultSignature string
 }
 
 // DiagnosticCheckpoint advances only in the same PostgreSQL transaction that

@@ -1,5 +1,7 @@
 {
-  "annotations": { "list": [] },
+  "annotations": {
+    "list": []
+  },
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -16,139 +18,919 @@
   ],
   "panels": [
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
         },
         "overrides": []
       },
-      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 0 },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
       "id": 1,
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto", "wideLayout": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-        "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select count(*)::double precision as unresolved_incidents from harm_incidents where state in ('OPEN', 'ACKNOWLEDGED')", "refId": "A"
-      }],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*)::double precision as unresolved_incidents from harm_incidents where state in ('OPEN', 'ACKNOWLEDGED')",
+          "refId": "A"
+        }
+      ],
       "title": "Unresolved Incidents",
       "type": "stat"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }] } }, "overrides": [] },
-      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 0 },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
       "id": 2,
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto", "wideLayout": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-        "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select count(*)::double precision as new_incidents from harm_incidents where $__timeFilter(first_seen_at)", "refId": "A"
-      }],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*)::double precision as new_incidents from harm_incidents where $__timeFilter(first_seen_at)",
+          "refId": "A"
+        }
+      ],
       "title": "New Incidents in Selected Range",
       "type": "stat"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } }, "overrides": [] },
-      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 0 },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
       "id": 3,
-      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto", "wideLayout": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-        "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select count(*)::double precision as ora_events from oracle_diagnostic_alert_events where $__timeFilter(event_time)", "refId": "A"
-      }],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*)::double precision as ora_events from oracle_diagnostic_alert_events where $__timeFilter(event_time)",
+          "refId": "A"
+        }
+      ],
       "title": "ORA Events in Selected Range",
       "type": "stat"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Latest V$DIAG_ALERT_EXT collection result per configured database. This SQL collector depends on Oracle being reachable and is not failure-independent filesystem monitoring.",
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "success" }, "properties": [{ "id": "custom.cellOptions", "value": { "mode": "color-background" } }, { "id": "mappings", "value": [{ "options": { "false": { "color": "red", "text": "FAILED" }, "true": { "color": "green", "text": "OK" } }, "type": "value" }] }] }] },
-      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "success"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "false": {
+                        "color": "red",
+                        "text": "FAILED"
+                      },
+                      "true": {
+                        "color": "green",
+                        "text": "OK"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
       "id": 4,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-        "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select source_database, success, collected_at, round(duration_seconds::numeric, 3) as duration_seconds, sample_count, error_message from oracle_latest_scrape_status where collector = 'harm.alert_log' order by success, collected_at", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select source_database, success, collected_at, round(duration_seconds::numeric, 3) as duration_seconds, sample_count, error_message from oracle_latest_scrape_status where collector = 'harm.alert_log' order by success, collected_at",
+          "refId": "A"
+        }
+      ],
       "title": "Alert-Log Collector Health",
       "type": "table"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Persistent HARM incidents. OPEN and ACKNOWLEDGED incidents remain visible and alerting until a trusted operator explicitly resolves them. Resolved incidents appear when selected in the Incident State filter. Use the Action column to inspect an incident or begin its deliberate acknowledge/resolve workflow.",
       "fieldConfig": {
         "defaults": {},
         "overrides": [
-          { "matcher": { "id": "byName", "options": "incident_id" }, "properties": [{ "id": "custom.width", "value": 85 }] },
-          { "matcher": { "id": "byName", "options": "state" }, "properties": [{ "id": "custom.cellOptions", "value": { "mode": "color-background" } }, { "id": "mappings", "value": [{ "options": { "ACKNOWLEDGED": { "color": "yellow", "index": 1 }, "OPEN": { "color": "red", "index": 0 }, "RESOLVED": { "color": "green", "index": 2 } }, "type": "value" }] }, { "id": "custom.width", "value": 115 }] },
-          { "matcher": { "id": "byName", "options": "source_database" }, "properties": [{ "id": "custom.width", "value": 135 }] },
-          { "matcher": { "id": "byName", "options": "inst_id" }, "properties": [{ "id": "custom.width", "value": 65 }] },
-          { "matcher": { "id": "byName", "options": "container_name" }, "properties": [{ "id": "custom.width", "value": 115 }] },
-          { "matcher": { "id": "byName", "options": "ora_code" }, "properties": [{ "id": "custom.width", "value": 95 }] },
-          { "matcher": { "id": "byName", "options": "latest_message" }, "properties": [{ "id": "custom.width", "value": 340 }] },
-          { "matcher": { "id": "byName", "options": "first_seen_at" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }, { "id": "custom.width", "value": 165 }] },
-          { "matcher": { "id": "byName", "options": "last_seen_at" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }, { "id": "custom.width", "value": 165 }] },
-          { "matcher": { "id": "byName", "options": "occurrence_count" }, "properties": [{ "id": "displayName", "value": "Count" }, { "id": "custom.width", "value": 70 }] },
-          { "matcher": { "id": "byName", "options": "acknowledged_by_login" }, "properties": [{ "id": "custom.width", "value": 130 }] },
-          { "matcher": { "id": "byName", "options": "resolved_by_login" }, "properties": [{ "id": "custom.width", "value": 130 }] },
-          { "matcher": { "id": "byName", "options": "action" }, "properties": [{ "id": "displayName", "value": "Action" }, { "id": "custom.width", "value": 145 }, { "id": "custom.cellOptions", "value": { "type": "color-background" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "TAKE ACTION": { "color": "red", "text": "TAKE ACTION" }, "VIEW HISTORY": { "color": "blue", "text": "VIEW HISTORY" } } }] }, { "id": "links", "value": [{ "targetBlank": false, "title": "Open incident", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}" }] }] }
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "incident_id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "ACKNOWLEDGED": {
+                        "color": "yellow",
+                        "index": 1
+                      },
+                      "OPEN": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "RESOLVED": {
+                        "color": "green",
+                        "index": 2
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source_database"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 135
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "inst_id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "container_name"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ora_code"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "latest_message"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 340
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "first_seen_at"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "custom.width",
+                "value": 165
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_seen_at"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "custom.width",
+                "value": 165
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "occurrence_count"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Count"
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "acknowledged_by_login"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "resolved_by_login"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "action"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Action"
+              },
+              {
+                "id": "custom.width",
+                "value": 145
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "TAKE ACTION": {
+                        "color": "red",
+                        "text": "TAKE ACTION"
+                      },
+                      "VIEW HISTORY": {
+                        "color": "blue",
+                        "text": "VIEW HISTORY"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "targetBlank": false,
+                    "title": "Open incident",
+                    "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
         ]
       },
-      "gridPos": { "h": 13, "w": 24, "x": 0, "y": 5 },
+      "gridPos": {
+        "h": 13,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
       "id": 5,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true, "sortBy": [{ "desc": true, "displayName": "last_seen_at" }] },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-        "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select incident_id, state, source_database, inst_id, container_name, ora_code, first_seen_at, last_seen_at, occurrence_count, latest_message, acknowledged_by_login, resolved_by_login, case when state = 'RESOLVED' then 'VIEW HISTORY' else 'TAKE ACTION' end as action from harm_incidents where (${incident_state:sqlstring} = 'all' or (${incident_state:sqlstring} = 'unresolved' and state in ('OPEN', 'ACKNOWLEDGED')) or state = ${incident_state:sqlstring}) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by case state when 'OPEN' then 0 when 'ACKNOWLEDGED' then 1 else 2 end, last_seen_at desc", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "last_seen_at"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select incident_id, state, source_database, inst_id, container_name, ora_code, first_seen_at, last_seen_at, occurrence_count, latest_message, acknowledged_by_login, resolved_by_login, case when state = 'RESOLVED' then 'VIEW HISTORY' else 'TAKE ACTION' end as action from harm_incidents where (${incident_state:sqlstring} = 'all' or (${incident_state:sqlstring} = 'unresolved' and state in ('OPEN', 'ACKNOWLEDGED')) or state = ${incident_state:sqlstring}) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by case state when 'OPEN' then 0 when 'ACKNOWLEDGED' then 1 else 2 end, last_seen_at desc",
+          "refId": "A"
+        }
+      ],
       "title": "ONGOING Diagnostic incidents",
       "type": "table"
     },
     {
-      "datasource": { "type": "postgres", "uid": "PostgreSQL" },
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Immutable ORA diagnostic evidence collected in the selected Grafana time range. Row color reflects the incident's current state: open red, acknowledged yellow, resolved green. The Action column is shown only for unresolved incidents.",
-      "fieldConfig": { "defaults": {}, "overrides": [
-        { "matcher": { "id": "byName", "options": "event_time" }, "properties": [{ "id": "unit", "value": "dateTimeAsIso" }, { "id": "custom.width", "value": 165 }] },
-        { "matcher": { "id": "byName", "options": "incident_id" }, "properties": [{ "id": "custom.width", "value": 85 }] },
-        { "matcher": { "id": "byName", "options": "incident_state" }, "properties": [{ "id": "displayName", "value": "State" }, { "id": "custom.width", "value": 115 }, { "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic", "applyToRow": true } }, { "id": "mappings", "value": [{ "type": "value", "options": { "OPEN": { "color": "rgba(242, 73, 92, 0.16)", "text": "OPEN" }, "ACKNOWLEDGED": { "color": "rgba(242, 204, 12, 0.16)", "text": "ACKNOWLEDGED" }, "RESOLVED": { "color": "rgba(115, 191, 105, 0.16)", "text": "RESOLVED" }, "UNLINKED": { "color": "transparent", "text": "UNLINKED" } } }] }] },
-        { "matcher": { "id": "byName", "options": "source_database" }, "properties": [{ "id": "custom.width", "value": 135 }] },
-        { "matcher": { "id": "byName", "options": "inst_id" }, "properties": [{ "id": "custom.width", "value": 65 }] },
-        { "matcher": { "id": "byName", "options": "container_name" }, "properties": [{ "id": "custom.width", "value": 115 }] },
-        { "matcher": { "id": "byName", "options": "ora_code" }, "properties": [{ "id": "custom.width", "value": 95 }] },
-        { "matcher": { "id": "byName", "options": "message_type" }, "properties": [{ "id": "displayName", "value": "Type" }, { "id": "custom.width", "value": 65 }] },
-        { "matcher": { "id": "byName", "options": "message_level" }, "properties": [{ "id": "displayName", "value": "Level" }, { "id": "custom.width", "value": 65 }] },
-        { "matcher": { "id": "byName", "options": "problem_key" }, "properties": [{ "id": "custom.width", "value": 140 }] },
-        { "matcher": { "id": "byName", "options": "message_text" }, "properties": [{ "id": "custom.width", "value": 400 }] },
-        { "matcher": { "id": "byName", "options": "action" }, "properties": [{ "id": "displayName", "value": "Action" }, { "id": "custom.width", "value": 145 }, { "id": "noValue", "value": "" }, { "id": "custom.cellOptions", "value": { "type": "color-background" } }, { "id": "mappings", "value": [{ "type": "value", "options": { "OPEN INCIDENT": { "color": "red", "text": "OPEN INCIDENT" } } }] }, { "id": "links", "value": [{ "targetBlank": false, "title": "Open incident", "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}" }] }] }
-      ] },
-      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 18 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "event_time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "custom.width",
+                "value": 165
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "incident_id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "incident_state"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "State"
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic",
+                  "applyToRow": true
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "OPEN": {
+                        "color": "rgba(242, 73, 92, 0.16)",
+                        "text": "OPEN"
+                      },
+                      "ACKNOWLEDGED": {
+                        "color": "rgba(242, 204, 12, 0.16)",
+                        "text": "ACKNOWLEDGED"
+                      },
+                      "RESOLVED": {
+                        "color": "rgba(115, 191, 105, 0.16)",
+                        "text": "RESOLVED"
+                      },
+                      "UNLINKED": {
+                        "color": "transparent",
+                        "text": "UNLINKED"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source_database"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 135
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "inst_id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "container_name"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ora_code"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "message_type"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Type"
+              },
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "message_level"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Level"
+              },
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "problem_key"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "message_text"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 400
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "action"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Action"
+              },
+              {
+                "id": "custom.width",
+                "value": 145
+              },
+              {
+                "id": "noValue",
+                "value": ""
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "OPEN INCIDENT": {
+                        "color": "red",
+                        "text": "OPEN INCIDENT"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "targetBlank": false,
+                    "title": "Open incident",
+                    "url": "/d/harm-incident-action/harm-incident-action?var-incident_id=${__data.fields[\"incident_id\"]}&var-command=VIEW&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
       "id": 6,
-      "options": { "cellHeight": "sm", "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false }, "showHeader": true },
-      "targets": [{
-        "datasource": { "type": "postgres", "uid": "PostgreSQL" },
-        "editorMode": "code", "format": "table", "rawQuery": true,
-        "rawSql": "select e.event_time, e.incident_id, coalesce(i.state, 'UNLINKED') as incident_state, e.source_database, e.inst_id, e.container_name, e.ora_code, e.message_type, e.message_level, e.problem_key, e.message_text, case when i.state in ('OPEN', 'ACKNOWLEDGED') then 'OPEN INCIDENT' end as action from (select event_time, incident_id, source_database, inst_id, container_name, ora_code, message_type, message_level, problem_key, message_text from oracle_diagnostic_alert_events where $__timeFilter(event_time) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by event_time desc limit 1000) e left join harm_incidents i on i.incident_id = e.incident_id order by e.event_time desc", "refId": "A"
-      }],
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select e.event_time, coalesce(l.incident_id, e.incident_id) as incident_id, coalesce(i.state, 'UNLINKED') as incident_state, e.source_database, e.inst_id, e.container_name, coalesce(l.ora_code, e.ora_code) as ora_code, e.message_type, e.message_level, e.problem_key, e.message_text, case when i.state in ('OPEN', 'ACKNOWLEDGED') then 'OPEN INCIDENT' end as action from (select event_time, event_id, incident_id, source_database, inst_id, container_name, ora_code, message_type, message_level, problem_key, message_text from oracle_diagnostic_alert_events where $__timeFilter(event_time) and ('__all' in (${source_database:sqlstring}) or source_database in (${source_database:sqlstring})) order by event_time desc limit 1000) e left join harm_incident_events l on l.event_time = e.event_time and l.event_id = e.event_id left join harm_incidents i on i.incident_id = coalesce(l.incident_id, e.incident_id) order by e.event_time desc, ora_code",
+          "refId": "A"
+        }
+      ],
       "title": "ORA Errors in Selected Time Range",
       "type": "table"
     }
   ],
   "refresh": "1m",
   "schemaVersion": 41,
-  "tags": ["harry", "harm", "oracle", "diagnostic incidents"],
+  "tags": [
+    "harry",
+    "harm",
+    "oracle",
+    "diagnostic incidents"
+  ],
   "templating": {
     "list": [
-      { "current": { "selected": true, "text": "Unresolved", "value": "unresolved" }, "hide": 0, "includeAll": false, "label": "Incident State", "name": "incident_state", "options": [{ "selected": true, "text": "Unresolved", "value": "unresolved" }, { "selected": false, "text": "Open", "value": "OPEN" }, { "selected": false, "text": "Acknowledged", "value": "ACKNOWLEDGED" }, { "selected": false, "text": "Resolved", "value": "RESOLVED" }, { "selected": false, "text": "All", "value": "all" }], "query": "Unresolved : unresolved,Open : OPEN,Acknowledged : ACKNOWLEDGED,Resolved : RESOLVED,All : all", "skipUrlSync": false, "type": "custom" },
-      { "current": { "selected": true, "text": "All databases", "value": "__all" }, "datasource": { "type": "postgres", "uid": "PostgreSQL" }, "definition": "select value as __value, label as __text from (select '__all'::text as value, 'All databases'::text as label, 0 as sort_order union all select distinct source_database, source_database, 1 from harm_incidents) choices order by sort_order, label", "hide": 0, "includeAll": false, "label": "Source Database", "multi": false, "name": "source_database", "options": [], "query": "select value as __value, label as __text from (select '__all'::text as value, 'All databases'::text as label, 0 as sort_order union all select distinct source_database, source_database, 1 from harm_incidents) choices order by sort_order, label", "refresh": 1, "skipUrlSync": false, "type": "query" }
+      {
+        "current": {
+          "selected": true,
+          "text": "Unresolved",
+          "value": "unresolved"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Incident State",
+        "name": "incident_state",
+        "options": [
+          {
+            "selected": true,
+            "text": "Unresolved",
+            "value": "unresolved"
+          },
+          {
+            "selected": false,
+            "text": "Open",
+            "value": "OPEN"
+          },
+          {
+            "selected": false,
+            "text": "Acknowledged",
+            "value": "ACKNOWLEDGED"
+          },
+          {
+            "selected": false,
+            "text": "Resolved",
+            "value": "RESOLVED"
+          },
+          {
+            "selected": false,
+            "text": "All",
+            "value": "all"
+          }
+        ],
+        "query": "Unresolved : unresolved,Open : OPEN,Acknowledged : ACKNOWLEDGED,Resolved : RESOLVED,All : all",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "All databases",
+          "value": "__all"
+        },
+        "datasource": {
+          "type": "postgres",
+          "uid": "PostgreSQL"
+        },
+        "definition": "select value as __value, label as __text from (select '__all'::text as value, 'All databases'::text as label, 0 as sort_order union all select distinct source_database, source_database, 1 from harm_incidents) choices order by sort_order, label",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Source Database",
+        "multi": false,
+        "name": "source_database",
+        "options": [],
+        "query": "select value as __value, label as __text from (select '__all'::text as value, 'All databases'::text as label, 0 as sort_order union all select distinct source_database, source_database, 1 from harm_incidents) choices order by sort_order, label",
+        "refresh": 1,
+        "skipUrlSync": false,
+        "type": "query"
+      }
     ]
   },
-  "time": { "from": "now-24h", "to": "now" },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
   "timepicker": {},
   "timezone": "browser",
   "title": "HARM - Oracle Diagnostic Incidents",

@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -28,11 +29,80 @@ func TestDiagnosticAlertQueryIsBoundedAndORAOnly(t *testing.T) {
 	query := strings.ToLower(diagnosticAlertQuery)
 	for _, expected := range []string{
 		"from v$diag_alert_ext", "cross join v$instance", "originating_timestamp >= :1",
-		"originating_timestamp <= :2", "regexp_like", "ora-[[:digit:]]{5}",
+		"originating_timestamp <= :2", "regexp_like",
+		// Oracle writes both ORA-00600 and ORA-600; a fixed five-digit pattern
+		// silently dropped every short form from collection.
+		"ora-[[:digit:]]{1,5}([^[:digit:]]|$)",
 	} {
 		if !strings.Contains(query, expected) {
 			t.Fatalf("diagnostic query does not contain %q", expected)
 		}
+	}
+	if strings.Contains(query, "ora-[[:digit:]]{5}'") {
+		t.Fatal("diagnostic query still pins ORA codes to exactly five digits")
+	}
+}
+
+func TestDiagnosticFaultSignatureSeparatesFaultsSharingAnORACode(t *testing.T) {
+	tests := []struct {
+		name    string
+		message string
+		want    string
+	}{
+		{
+			name:    "no arguments",
+			message: "ORA-600 fuck you",
+			want:    "",
+		},
+		{
+			name:    "bracketed tail discriminates the same ORA code",
+			message: "ORA-600 fuck you [sigsev] [stack]",
+			want:    "sigsev",
+		},
+		{
+			name:    "real ORA-00600 uses its first argument",
+			message: "ORA-00600: internal error code, arguments: [kdsgrp1], [], [], [], []",
+			want:    "kdsgrp1",
+		},
+		{
+			name:    "a different defect under the same code",
+			message: "ORA-00600: internal error code, arguments: [ktspgfblk3], [], []",
+			want:    "ktspgfblk3",
+		},
+		{
+			name:    "volatile arguments after the first are ignored",
+			message: "ORA-07445: exception encountered: core dump [kglic()+1655] [SIGSEGV] [ADDR:0x7F1A] [PC:0x4C2]",
+			want:    "kglic()+1655",
+		},
+		{
+			name:    "empty leading arguments are skipped",
+			message: "ORA-00600: arguments: [], [kcbzib_kcrsds_1], []",
+			want:    "kcbzib_kcrsds_1",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := diagnosticFaultSignature(test.message); got != test.want {
+				t.Fatalf("diagnosticFaultSignature(%q) = %q, want %q", test.message, got, test.want)
+			}
+		})
+	}
+}
+
+func TestDiagnosticFaultSignatureGroupsRepeatsOfOneFault(t *testing.T) {
+	// A storm of the same defect must stay one incident: identical argument
+	// lists must produce identical signatures regardless of surrounding text.
+	first := diagnosticFaultSignature("ORA-00600: internal error code, arguments: [kdsgrp1], [], []")
+	second := diagnosticFaultSignature("Errors in file /u01/trace.trc:\nORA-00600: internal error code, arguments: [kdsgrp1], [2], [3]")
+	if first == "" || first != second {
+		t.Fatalf("repeated fault produced different signatures: %q vs %q", first, second)
+	}
+}
+
+func TestDiagnosticFaultSignatureIsBounded(t *testing.T) {
+	long := "ORA-00600: arguments: [" + strings.Repeat("x", 4000) + "]"
+	if got := len(diagnosticFaultSignature(long)); got != maxFaultSignatureLength {
+		t.Fatalf("signature length = %d, want %d", got, maxFaultSignatureLength)
 	}
 }
 
@@ -69,5 +139,91 @@ func TestDiagnosticScanWindowBoundsCatchup(t *testing.T) {
 	_, through = diagnosticScanWindow(now, checkpoint, true, 15*time.Minute, 5*time.Minute)
 	if !through.Equal(now) {
 		t.Fatalf("near-current scan advanced beyond now: %s", through)
+	}
+}
+
+func TestDiagnosticFaultsSplitsCascadesAndPairsArguments(t *testing.T) {
+	tests := []struct {
+		name    string
+		message string
+		want    []DiagnosticFault
+	}{
+		{
+			name:    "single fault",
+			message: "ORA-600 fuck you [sigsev] [stack]",
+			want:    []DiagnosticFault{{ORACode: "ORA-600", FaultSignature: "sigsev"}},
+		},
+		{
+			// The case that motivated this: the wrapper says nothing, the second
+			// code is the one an operator must act on.
+			name: "recursive SQL wrapper and its cause",
+			message: "ORA-00604: error occurred at recursive SQL level 1\n" +
+				"ORA-01653: unable to extend table SCOTT.EMP by 128 in tablespace USERS",
+			want: []DiagnosticFault{
+				{ORACode: "ORA-00604"},
+				{ORACode: "ORA-01653"},
+			},
+		},
+		{
+			// Arguments must belong to the code they follow, not to the wrapper.
+			name: "fatal error wrapping an internal error",
+			message: "ORA-00603: ORACLE server session terminated by fatal error\n" +
+				"ORA-00600: internal error code, arguments: [kdsgrp1], [], []",
+			want: []DiagnosticFault{
+				{ORACode: "ORA-00603"},
+				{ORACode: "ORA-00600", FaultSignature: "kdsgrp1"},
+			},
+		},
+		{
+			name: "repeated code with the same arguments collapses",
+			message: "ORA-00600: arguments: [kdsgrp1], []\n" +
+				"ORA-00600: arguments: [kdsgrp1], []",
+			want: []DiagnosticFault{{ORACode: "ORA-00600", FaultSignature: "kdsgrp1"}},
+		},
+		{
+			name: "same code with different arguments stays separate",
+			message: "ORA-00600: arguments: [kdsgrp1]\n" +
+				"ORA-00600: arguments: [ktspgfblk3]",
+			want: []DiagnosticFault{
+				{ORACode: "ORA-00600", FaultSignature: "kdsgrp1"},
+				{ORACode: "ORA-00600", FaultSignature: "ktspgfblk3"},
+			},
+		},
+		{
+			name:    "short and canonical forms are different faults",
+			message: "ORA-600 fuck you\nORA-00600 fuck you",
+			want: []DiagnosticFault{
+				{ORACode: "ORA-600"},
+				{ORACode: "ORA-00600"},
+			},
+		},
+		{
+			name:    "six digits is not an Oracle error number",
+			message: "ORA-123456 not a code",
+			want:    []DiagnosticFault{},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := diagnosticFaults(test.message)
+			if len(got) != len(test.want) {
+				t.Fatalf("diagnosticFaults(%q) = %v, want %v", test.message, got, test.want)
+			}
+			for i := range got {
+				if got[i] != test.want[i] {
+					t.Fatalf("fault %d = %+v, want %+v", i, got[i], test.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestDiagnosticFaultsAreBoundedPerMessage(t *testing.T) {
+	message := ""
+	for i := 0; i < maxDiagnosticFaultsPerMessage*3; i++ {
+		message += fmt.Sprintf("ORA-%05d: distinct fault\n", i+1)
+	}
+	if got := len(diagnosticFaults(message)); got != maxDiagnosticFaultsPerMessage {
+		t.Fatalf("faults per message = %d, want %d", got, maxDiagnosticFaultsPerMessage)
 	}
 }

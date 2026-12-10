@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -24,13 +25,12 @@ select
 	a.message_level,
 	a.message_id,
 	a.problem_key,
-	regexp_substr(a.message_text, 'ORA-[[:digit:]]{5}') as ora_code,
 	a.message_text
 from v$diag_alert_ext a
 cross join v$instance i
 where a.originating_timestamp >= :1
   and a.originating_timestamp <= :2
-  and regexp_like(a.message_text, 'ORA-[[:digit:]]{5}')
+  and regexp_like(a.message_text, 'ORA-[[:digit:]]{1,5}([^[:digit:]]|$)')
 order by a.originating_timestamp, a.record_id`
 
 // RunHARMCollection runs the optional diagnostic-event collector independently
@@ -175,14 +175,24 @@ func (e *Scraper) scrapeDiagnosticAlerts(
 		var containerName, messageID, problemKey sql.NullString
 		if err := rows.Scan(
 			&event.RecordID, &event.EventTime, &event.InstID, &conID, &containerName,
-			&messageType, &messageLevel, &messageID, &problemKey, &event.ORACode,
+			&messageType, &messageLevel, &messageID, &problemKey,
 			&event.MessageText,
 		); err != nil {
 			return nil, fmt.Errorf("scan V$DIAG_ALERT_EXT row: %w", err)
 		}
+		event.Faults = diagnosticFaults(event.MessageText)
+		if len(event.Faults) == 0 {
+			// The Oracle filter admitted the row but no well-formed code
+			// survived parsing. Storing an event with no error would create an
+			// incident nobody can act on.
+			continue
+		}
 		event.CollectedAt = collectedAt
 		event.Database = database.Name
-		event.ORACode = strings.ToUpper(strings.TrimSpace(event.ORACode))
+		event.ORACode = event.Faults[0].ORACode
+		if signature := event.Faults[0].FaultSignature; signature != "" {
+			event.FaultSignature = &signature
+		}
 		event.ConID = nullableInt64(conID)
 		event.ContainerName = nullableString(containerName)
 		event.MessageType = nullableInt64(messageType)
@@ -196,6 +206,91 @@ func (e *Scraper) scrapeDiagnosticAlerts(
 		return nil, fmt.Errorf("read V$DIAG_ALERT_EXT rows: %w", err)
 	}
 	return events, nil
+}
+
+// diagnosticArgumentPattern matches one bracketed Oracle argument.
+var diagnosticArgumentPattern = regexp.MustCompile(`\[[^\]]*\]`)
+
+// diagnosticORACodePattern matches a candidate Oracle error code. Digits are
+// counted afterwards rather than bounded here, so that a longer run is
+// rejected outright instead of being silently truncated to its first five.
+var diagnosticORACodePattern = regexp.MustCompile(`ORA-[0-9]+`)
+
+// maxORACodeDigits is the width of the Oracle error number space.
+const maxORACodeDigits = 5
+
+// maxDiagnosticFaultsPerMessage caps how many incidents one alert-log entry may
+// open. A trace excerpt can mention many codes, and an unbounded message should
+// not be able to flood the incident table.
+const maxDiagnosticFaultsPerMessage = 10
+
+// diagnosticFaults splits one diagnostic message into the distinct faults it
+// reports. Oracle routinely logs a cascade in a single entry:
+//
+//	ORA-00604: error occurred at recursive SQL level 1
+//	ORA-01653: unable to extend table SCOTT.EMP in tablespace USERS
+//
+// Taking only the first code would file that under the generic wrapper and
+// lose the error that actually explains the failure, so every code becomes its
+// own fault. Each code is paired with the arguments that follow it and precede
+// the next code, which keeps an inner error's arguments from being attributed
+// to the wrapper that surrounds it.
+func diagnosticFaults(messageText string) []DiagnosticFault {
+	matches := diagnosticORACodePattern.FindAllStringIndex(messageText, -1)
+	faults := make([]DiagnosticFault, 0, len(matches))
+	seen := make(map[DiagnosticFault]struct{}, len(matches))
+	for i, match := range matches {
+		code := messageText[match[0]:match[1]]
+		if len(code)-len("ORA-") > maxORACodeDigits {
+			continue
+		}
+		argumentsEnd := len(messageText)
+		if i+1 < len(matches) {
+			argumentsEnd = matches[i+1][0]
+		}
+		fault := DiagnosticFault{
+			ORACode:        code,
+			FaultSignature: diagnosticFaultSignature(messageText[match[1]:argumentsEnd]),
+		}
+		if _, ok := seen[fault]; ok {
+			continue
+		}
+		seen[fault] = struct{}{}
+		faults = append(faults, fault)
+		if len(faults) == maxDiagnosticFaultsPerMessage {
+			break
+		}
+	}
+	return faults
+}
+
+// maxFaultSignatureLength bounds a signature derived from an arbitrarily long
+// alert-log line.
+const maxFaultSignatureLength = 256
+
+// diagnosticFaultSignature derives the discriminator Oracle does not always
+// supply. ORA-00600 and ORA-07445 carry their real identity in the bracketed
+// argument list, so "ORA-00600: internal error code, arguments: [kdsgrp1], [],
+// []" is a different defect from the same code with [ktspgfblk3]. ADR fills
+// PROBLEM_KEY for the incidents it tracks, but plain alert-log lines often
+// leave it null, and then the brackets are all that separates two faults.
+//
+// Only the first non-empty argument is used, which is how Oracle itself builds
+// PROBLEM_KEY. Later arguments hold volatile values such as addresses and
+// program counters that differ between occurrences of one bug, and including
+// them would open a new incident per line instead of grouping a storm.
+func diagnosticFaultSignature(messageText string) string {
+	for _, match := range diagnosticArgumentPattern.FindAllString(messageText, -1) {
+		argument := strings.TrimSpace(match[1 : len(match)-1])
+		if argument == "" {
+			continue
+		}
+		if len(argument) > maxFaultSignatureLength {
+			argument = argument[:maxFaultSignatureLength]
+		}
+		return argument
+	}
+	return ""
 }
 
 func diagnosticEventID(event DiagnosticAlertEvent) string {
