@@ -348,7 +348,12 @@ type OutputConfig struct {
 }
 
 type PostgreSQLConfig struct {
-	URL                   string         `yaml:"url"`
+	URL string `yaml:"url"`
+	// GrafanaRole is an existing least-privilege PostgreSQL role that reads the
+	// repository and runs the HARM action functions. When set, Harry reapplies
+	// its grants on every migration, so a role never silently loses access to a
+	// table or function added by a later release.
+	GrafanaRole           string         `yaml:"grafanaRole"`
 	MaxConns              *int32         `yaml:"maxConns"`
 	MinConns              *int32         `yaml:"minConns"`
 	ConnMaxLifetime       *time.Duration `yaml:"connMaxLifetime"`
@@ -387,6 +392,12 @@ func (p PostgreSQLConfig) GetRetention() time.Duration {
 		return 0
 	}
 	return *p.Retention
+}
+
+// GetGrafanaRole returns the configured reader role, trimmed. An empty value
+// disables grant management entirely.
+func (p PostgreSQLConfig) GetGrafanaRole() string {
+	return strings.TrimSpace(p.GrafanaRole)
 }
 
 func (p PostgreSQLConfig) GetAutoMigrate() bool {

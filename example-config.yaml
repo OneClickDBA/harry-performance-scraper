@@ -118,6 +118,12 @@ output:
     sessionSamplesTable: oracle_session_samples
     blockingSessionsTable: oracle_blocking_session_samples
     databaseActivityTable: oracle_database_activity_samples
+    ## Least-privilege role used by the Grafana datasource. When set, Harry
+    ## reapplies its grants on every migration: SELECT on the repository and
+    ## EXECUTE on the two HARM action functions, which revoke EXECUTE from
+    ## PUBLIC and would otherwise be callable by nobody. The role must already
+    ## exist; Harry refuses to start if it does not.
+    grafanaRole: harry_grafana
     ## Create destination tables and indexes on startup.
     autoMigrate: true
     ## Drop daily sample partitions older than this duration. Use Go duration units, for example 720h for 30 days.

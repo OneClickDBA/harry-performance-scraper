@@ -85,5 +85,11 @@ highAvailability:
 output:
   postgresql:
     url: ${POSTGRES_URL}
+    ## Least-privilege role used by the Grafana datasource. When set, Harry
+    ## reapplies its grants on every migration: SELECT on the repository and
+    ## EXECUTE on the two HARM action functions, which revoke EXECUTE from
+    ## PUBLIC and would otherwise be callable by nobody. The role must already
+    ## exist; Harry refuses to start if it does not.
+    grafanaRole: harry_grafana
     autoMigrate: true
     retention: 720h

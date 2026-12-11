@@ -113,7 +113,7 @@
         "type": "postgres",
         "uid": "PostgreSQL"
       },
-      "description": "Choose an operation. The next screen requires a second, explicit confirmation before PostgreSQL can change incident state.",
+      "description": "Actions the incident's current state allows. The acknowledge branch stays tied to the VIEW step so a completed acknowledgement cannot offer itself again, while the resolve branch also follows an acknowledgement so OPEN to ACKNOWLEDGED to RESOLVED completes without returning to the incident list.",
       "fieldConfig": {
         "defaults": {},
         "overrides": [
@@ -183,7 +183,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select 'Acknowledge incident' as action, 'CONFIRM_ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'VIEW' union all select 'Resolve incident', 'CONFIRM_RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} = 'VIEW'",
+          "rawSql": "select 'Acknowledge incident' as action, 'CONFIRM_ACKNOWLEDGE' as command from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state = 'OPEN' and ${command:sqlstring} = 'VIEW' union all select 'Resolve incident', 'CONFIRM_RESOLVE' from harm_incidents where incident_id = ${incident_id:sqlstring}::bigint and state in ('OPEN', 'ACKNOWLEDGED') and ${command:sqlstring} in ('VIEW', 'ACKNOWLEDGE')",
           "refId": "A"
         }
       ],

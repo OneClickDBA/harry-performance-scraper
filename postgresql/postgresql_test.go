@@ -1266,3 +1266,69 @@ func TestHARMCascadeOpensOneIncidentPerFaultPostgreSQL(t *testing.T) {
 		t.Fatalf("primary incident ora_code = %q, want ORA-00604", primary)
 	}
 }
+
+func TestGrafanaRoleGrantsDDL(t *testing.T) {
+	sqlSamples := pgx.Identifier{"monitoring", "oracle_sql_samples"}
+	sink := &Sink{
+		currentSchema:           "monitoring",
+		ownerRole:               "harry_monitoring",
+		samplesTable:            pgx.Identifier{"monitoring", "oracle_metric_samples"},
+		sqlSamplesTable:         sqlSamples,
+		harmIncidentsTable:      siblingIdentifier(sqlSamples, "harm_incidents"),
+		harmHistoryTable:        siblingIdentifier(sqlSamples, "harm_incident_history"),
+		harmIncidentEventsTable: siblingIdentifier(sqlSamples, "harm_incident_events"),
+	}
+	ddl := sink.grafanaRoleGrantsDDL("harry_grafana")
+
+	for _, expected := range []string{
+		`grant usage on schema "monitoring" to "harry_grafana";`,
+		`grant select on all tables in schema "monitoring" to "harry_grafana";`,
+		`in schema "monitoring" grant select on tables to "harry_grafana";`,
+		// The two action functions are granted by signature. Without this the
+		// datasource can read incidents but cannot acknowledge them, because
+		// the HARM schema revokes EXECUTE from PUBLIC.
+		`grant execute on function "monitoring"."harm_acknowledge_incident"(bigint, bigint, text, text) to "harry_grafana";`,
+		`grant execute on function "monitoring"."harm_resolve_incident"(bigint, bigint, text, text) to "harry_grafana";`,
+	} {
+		if !strings.Contains(ddl, expected) {
+			t.Fatalf("grants do not contain %q\ngot:\n%s", expected, ddl)
+		}
+	}
+
+	// A blanket function grant would hand the datasource anything added later.
+	if strings.Contains(ddl, "grant execute on all functions") {
+		t.Fatal("grants must name the HARM action functions, not every function")
+	}
+	for _, forbidden := range []string{"insert", "update", "delete", "truncate"} {
+		if strings.Contains(ddl, "grant "+forbidden) {
+			t.Fatalf("Grafana role must stay read-only, found %q grant", forbidden)
+		}
+	}
+
+	// Default privileges need an owner to attach to. Without one the direct
+	// grants must still be emitted rather than the whole statement breaking.
+	sink.ownerRole = ""
+	ddl = sink.grafanaRoleGrantsDDL("harry_grafana")
+	if strings.Contains(ddl, "alter default privileges") {
+		t.Fatal("default privileges must be skipped when the owner is unknown")
+	}
+	if !strings.Contains(ddl, `grant execute on function "monitoring"."harm_acknowledge_incident"`) {
+		t.Fatal("function grants must still be emitted when the owner is unknown")
+	}
+}
+
+func TestGrafanaRolePatternRejectsUnsafeNames(t *testing.T) {
+	for _, role := range []string{
+		"", "harry grafana", `harry";drop table x;--`, "harry-grafana", "1role",
+		strings.Repeat("a", 64),
+	} {
+		if grafanaRolePattern.MatchString(role) {
+			t.Fatalf("role %q must be rejected", role)
+		}
+	}
+	for _, role := range []string{"harry_grafana", "grafana", "_g", "g$1"} {
+		if !grafanaRolePattern.MatchString(role) {
+			t.Fatalf("role %q must be accepted", role)
+		}
+	}
+}

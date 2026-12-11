@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -53,6 +54,9 @@ type Sink struct {
 	harmIncidentsTable        pgx.Identifier
 	harmIncidentEventsTable   pgx.Identifier
 	harmHistoryTable          pgx.Identifier
+	currentSchema             string
+	ownerRole                 string
+	grafanaRole               string
 	retentionMu               sync.Mutex
 	lastRetentionCleanup      time.Time
 	ingestMu                  sync.Mutex
@@ -142,6 +146,9 @@ func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfi
 		pool.Close()
 		return nil, fmt.Errorf("resolve PostgreSQL current schema: %w", err)
 	}
+	s.currentSchema = currentSchema
+	s.ownerRole = poolConfig.ConnConfig.User
+	s.grafanaRole = cfg.GetGrafanaRole()
 	s.diagnosticEventsTable = qualifyIdentifier(s.diagnosticEventsTable, currentSchema)
 	s.diagnosticCheckpointTable = qualifyIdentifier(s.diagnosticCheckpointTable, currentSchema)
 	s.harmIncidentsTable = qualifyIdentifier(s.harmIncidentsTable, currentSchema)
@@ -463,7 +470,120 @@ create index if not exists oracle_database_activity_samples_source_idx on %s (so
 	if err := s.migrateConnectionStateSchema(ctx); err != nil {
 		return err
 	}
-	return s.migrateHARMSchema(ctx)
+	if err := s.migrateHARMSchema(ctx); err != nil {
+		return err
+	}
+	return s.grantGrafanaRole(ctx)
+}
+
+// grafanaRolePattern is deliberately stricter than PostgreSQL identifier rules.
+// The role name comes from configuration and is interpolated into GRANT
+// statements, so anything exotic is rejected rather than quoted and hoped for.
+var grafanaRolePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]{0,62}$`)
+
+// grantGrafanaRole reapplies the privileges the Grafana datasource needs.
+//
+// The HARM action functions revoke EXECUTE from PUBLIC, which is correct, but
+// it means something has to grant it back. Leaving that to a one-time manual
+// step is how a datasource ends up able to read incidents and unable to
+// acknowledge them, with nothing in the scraper aware of the mismatch. Running
+// it on every migration also covers tables added by a later release.
+//
+// Nothing happens unless output.postgresql.grafanaRole is set. When it is set,
+// a failure is an error: a configured expectation that cannot be met should be
+// loud, not silently skipped.
+func (s *Sink) grantGrafanaRole(ctx context.Context) error {
+	role := s.grafanaRole
+	if role == "" {
+		return nil
+	}
+	if !grafanaRolePattern.MatchString(role) {
+		return fmt.Errorf("output.postgresql.grafanaRole %q must match %s",
+			role, grafanaRolePattern.String())
+	}
+
+	var exists bool
+	if err := s.pool.QueryRow(ctx,
+		"select exists (select 1 from pg_roles where rolname = $1)", role).Scan(&exists); err != nil {
+		return fmt.Errorf("check PostgreSQL role %q: %w", role, err)
+	}
+	if !exists {
+		return fmt.Errorf("output.postgresql.grafanaRole %q does not exist in PostgreSQL; "+
+			"create it before starting Harry", role)
+	}
+
+	if _, err := s.pool.Exec(ctx, s.grafanaRoleGrantsDDL(role)); err != nil {
+		return fmt.Errorf("grant repository access to PostgreSQL role %q: %w", role, err)
+	}
+	s.logger.Info("Applied PostgreSQL grants for the Grafana datasource role",
+		"role", role, "schemas", strings.Join(s.repositorySchemas(), ","))
+	return nil
+}
+
+// repositorySchemas lists every schema holding Harry objects. Table names may
+// carry their own schema, and anything unqualified lives in the schema the
+// scraper connected to.
+func (s *Sink) repositorySchemas() []string {
+	seen := map[string]struct{}{}
+	schemas := make([]string, 0, 2)
+	add := func(schema string) {
+		if schema == "" {
+			return
+		}
+		if _, ok := seen[schema]; ok {
+			return
+		}
+		seen[schema] = struct{}{}
+		schemas = append(schemas, schema)
+	}
+	add(s.currentSchema)
+	for _, table := range s.partitionedTables() {
+		if len(table) > 1 {
+			add(table[0])
+		}
+	}
+	for _, table := range []pgx.Identifier{
+		s.harmIncidentsTable, s.harmHistoryTable, s.harmIncidentEventsTable,
+		s.diagnosticCheckpointTable, s.latestScrapeStatusTable, s.latestRuntimeStatusTable,
+		s.connectionStateTable, s.sqlTextsTable, s.sqlPlansTable, s.sqlCursorMetadataTable,
+	} {
+		if len(table) > 1 {
+			add(table[0])
+		}
+	}
+	return schemas
+}
+
+func (s *Sink) grafanaRoleGrantsDDL(role string) string {
+	grantee := pgx.Identifier{role}.Sanitize()
+	var statements []string
+	for _, schema := range s.repositorySchemas() {
+		qualified := pgx.Identifier{schema}.Sanitize()
+		statements = append(statements,
+			fmt.Sprintf("grant usage on schema %s to %s;", qualified, grantee),
+			// Read access covers partitions implicitly: PostgreSQL checks the
+			// table named in the query, not the partition it routes to.
+			fmt.Sprintf("grant select on all tables in schema %s to %s;", qualified, grantee),
+		)
+		// Tables created by a later release are covered only when the owner is
+		// known, which it always is for a normal connection string.
+		if s.ownerRole != "" {
+			statements = append(statements, fmt.Sprintf(
+				"alter default privileges for role %s in schema %s grant select on tables to %s;",
+				pgx.Identifier{s.ownerRole}.Sanitize(), qualified, grantee))
+		}
+	}
+	// Only the two HARM action functions are granted, by signature. A blanket
+	// grant on all functions would hand the datasource anything added later.
+	for _, function := range []pgx.Identifier{
+		siblingIdentifier(s.harmIncidentsTable, "harm_acknowledge_incident"),
+		siblingIdentifier(s.harmIncidentsTable, "harm_resolve_incident"),
+	} {
+		statements = append(statements, fmt.Sprintf(
+			"grant execute on function %s(bigint, bigint, text, text) to %s;",
+			function.Sanitize(), grantee))
+	}
+	return strings.Join(statements, "\n")
 }
 
 func (s *Sink) migrateHARMSchema(ctx context.Context) error {
