@@ -1486,67 +1486,155 @@ on conflict (source_database) do update set
 	return nil
 }
 
+// writeDiagnosticEvents stores evidence and opens or advances the incidents it
+// reports.
+//
+// The collection window deliberately overlaps the previous one, so most events
+// in a pass have already been stored. Discovering that one statement at a time
+// cost a round trip per duplicate, which during an alert-log storm meant
+// thousands of serialized round trips inside a single transaction. Inserts are
+// therefore batched, and the incident logic runs only for rows that actually
+// inserted.
 func (s *Sink) writeDiagnosticEvents(
 	ctx context.Context,
 	tx pgx.Tx,
 	events []collector.DiagnosticAlertEvent,
 ) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	inserted, err := s.insertDiagnosticEvents(ctx, tx, events)
+	if err != nil {
+		return err
+	}
+	if len(inserted) == 0 {
+		return nil
+	}
+
+	links := make([]diagnosticIncidentLink, 0, len(inserted))
+	for _, event := range inserted {
+		for index, fault := range diagnosticEventFaults(event) {
+			incidentID, err := s.recordDiagnosticOccurrence(ctx, tx, event, fault)
+			if err != nil {
+				return err
+			}
+			links = append(links, diagnosticIncidentLink{
+				event:      event,
+				fault:      fault,
+				incidentID: incidentID,
+				primary:    index == 0,
+			})
+		}
+	}
+	return s.writeDiagnosticIncidentLinks(ctx, tx, links)
+}
+
+// diagnosticEventFaults returns the faults an event reports, falling back to
+// its primary code. An event built outside the collector still has to open the
+// incident it names rather than vanish.
+func diagnosticEventFaults(event collector.DiagnosticAlertEvent) []collector.DiagnosticFault {
+	if len(event.Faults) > 0 {
+		return event.Faults
+	}
+	fault := collector.DiagnosticFault{ORACode: event.ORACode}
+	if event.FaultSignature != nil {
+		fault.FaultSignature = *event.FaultSignature
+	}
+	return []collector.DiagnosticFault{fault}
+}
+
+// insertDiagnosticEvents stores every event in one batch and returns only the
+// ones this pass actually inserted. An event already present is evidence that
+// has been accounted for, so repeating its incident bookkeeping would inflate
+// occurrence counts.
+func (s *Sink) insertDiagnosticEvents(
+	ctx context.Context,
+	tx pgx.Tx,
+	events []collector.DiagnosticAlertEvent,
+) ([]collector.DiagnosticAlertEvent, error) {
 	insertEvent := fmt.Sprintf(`insert into %s (
 	event_time, event_id, collected_at, source_database, inst_id, con_id,
 	container_name, record_id, ora_code, message_type, message_level, message_id,
 	problem_key, fault_signature, message_text
 ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 on conflict (event_time, event_id) do nothing`, s.diagnosticEventsTable.Sanitize())
-	// The event row keeps naming its primary incident, so existing queries over
-	// this table are unaffected by the many-to-many link.
-	linkEvent := fmt.Sprintf(`update %s set incident_id = $1
-where event_time = $2 and event_id = $3`, s.diagnosticEventsTable.Sanitize())
+
+	batch := &pgx.Batch{}
+	for _, event := range events {
+		batch.Queue(insertEvent,
+			event.EventTime, event.EventID, event.CollectedAt, event.Database, event.InstID,
+			event.ConID, event.ContainerName, event.RecordID, event.ORACode, event.MessageType,
+			event.MessageLevel, event.MessageID, event.ProblemKey, event.FaultSignature,
+			event.MessageText)
+	}
+	results := tx.SendBatch(ctx, batch)
+	inserted := make([]collector.DiagnosticAlertEvent, 0, len(events))
+	for _, event := range events {
+		tag, err := results.Exec()
+		if err != nil {
+			_ = results.Close()
+			return nil, fmt.Errorf("insert Oracle diagnostic event %s: %w", event.EventID, err)
+		}
+		if tag.RowsAffected() > 0 {
+			inserted = append(inserted, event)
+		}
+	}
+	// The batch must be closed before the transaction runs anything else.
+	if err := results.Close(); err != nil {
+		return nil, fmt.Errorf("close Oracle diagnostic event batch: %w", err)
+	}
+	return inserted, nil
+}
+
+// diagnosticIncidentLink records that one event is evidence for one incident.
+type diagnosticIncidentLink struct {
+	event      collector.DiagnosticAlertEvent
+	fault      collector.DiagnosticFault
+	incidentID int64
+	// primary marks the first fault of a message, which the event row names in
+	// its own incident_id column for queries written before the link existed.
+	primary bool
+}
+
+func (s *Sink) writeDiagnosticIncidentLinks(
+	ctx context.Context,
+	tx pgx.Tx,
+	links []diagnosticIncidentLink,
+) error {
+	if len(links) == 0 {
+		return nil
+	}
 	linkIncident := fmt.Sprintf(`insert into %s (
 	event_time, event_id, incident_id, ora_code, fault_signature
 ) values ($1, $2, $3, $4, $5)
 on conflict (event_time, event_id, incident_id) do nothing`,
 		s.harmIncidentEventsTable.Sanitize())
+	// The event row keeps naming its primary incident, so existing queries over
+	// this table are unaffected by the many-to-many link.
+	linkEvent := fmt.Sprintf(`update %s set incident_id = $1
+where event_time = $2 and event_id = $3`, s.diagnosticEventsTable.Sanitize())
 
-	for _, event := range events {
-		result, err := tx.Exec(ctx, insertEvent,
-			event.EventTime, event.EventID, event.CollectedAt, event.Database, event.InstID,
-			event.ConID, event.ContainerName, event.RecordID, event.ORACode, event.MessageType,
-			event.MessageLevel, event.MessageID, event.ProblemKey, event.FaultSignature,
-			event.MessageText)
-		if err != nil {
-			return fmt.Errorf("insert Oracle diagnostic event %s: %w", event.EventID, err)
+	batch := &pgx.Batch{}
+	queued := 0
+	for _, link := range links {
+		batch.Queue(linkIncident, link.event.EventTime, link.event.EventID,
+			link.incidentID, link.fault.ORACode, nullableFaultSignature(link.fault.FaultSignature))
+		queued++
+		if link.primary {
+			batch.Queue(linkEvent, link.incidentID, link.event.EventTime, link.event.EventID)
+			queued++
 		}
-		if result.RowsAffected() == 0 {
-			continue
+	}
+	results := tx.SendBatch(ctx, batch)
+	for i := 0; i < queued; i++ {
+		if _, err := results.Exec(); err != nil {
+			_ = results.Close()
+			return fmt.Errorf("link Oracle diagnostic evidence to incidents: %w", err)
 		}
-
-		faults := event.Faults
-		if len(faults) == 0 {
-			// Defensive: an event built outside the collector still has to open
-			// the incident its primary code names, rather than vanish.
-			faults = []collector.DiagnosticFault{{ORACode: event.ORACode}}
-			if event.FaultSignature != nil {
-				faults[0].FaultSignature = *event.FaultSignature
-			}
-		}
-		for index, fault := range faults {
-			incidentID, err := s.recordDiagnosticOccurrence(ctx, tx, event, fault)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, linkIncident, event.EventTime, event.EventID,
-				incidentID, fault.ORACode, nullableFaultSignature(fault.FaultSignature)); err != nil {
-				return fmt.Errorf("link Oracle diagnostic event %s to incident %d: %w",
-					event.EventID, incidentID, err)
-			}
-			if index > 0 {
-				continue
-			}
-			if _, err := tx.Exec(ctx, linkEvent, incidentID, event.EventTime, event.EventID); err != nil {
-				return fmt.Errorf("record primary incident %d for Oracle diagnostic event %s: %w",
-					incidentID, event.EventID, err)
-			}
-		}
+	}
+	if err := results.Close(); err != nil {
+		return fmt.Errorf("close Oracle diagnostic evidence link batch: %w", err)
 	}
 	return nil
 }

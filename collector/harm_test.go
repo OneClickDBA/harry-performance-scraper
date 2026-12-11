@@ -4,7 +4,10 @@
 package collector
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -225,5 +228,71 @@ func TestDiagnosticFaultsAreBoundedPerMessage(t *testing.T) {
 	}
 	if got := len(diagnosticFaults(message)); got != maxDiagnosticFaultsPerMessage {
 		t.Fatalf("faults per message = %d, want %d", got, maxDiagnosticFaultsPerMessage)
+	}
+}
+
+type recordingDiagnosticSink struct {
+	batches []SampleBatch
+}
+
+func (s *recordingDiagnosticSink) WriteSamples(_ context.Context, batch SampleBatch, _ ScrapeSummary) error {
+	s.batches = append(s.batches, batch)
+	return nil
+}
+
+func (s *recordingDiagnosticSink) Close() {}
+
+func (s *recordingDiagnosticSink) DiagnosticCheckpoint(context.Context, string) (time.Time, bool, error) {
+	return time.Time{}, false, nil
+}
+
+// TestHARMCycleEmitsRuntimeTelemetry covers the gap that left HARM invisible on
+// the runtime dashboards: every other scheduler reports its cycle, this one
+// reported nothing at all.
+func TestHARMCycleEmitsRuntimeTelemetry(t *testing.T) {
+	enabled := true
+	scraper := &Scraper{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		MetricsConfiguration: &MetricsConfiguration{
+			HARM: HARMConfig{Enabled: &enabled},
+		},
+		instanceName: "test-instance",
+		// A database that never finished startup is not an attempt, so the
+		// cycle still has to report itself with zero databases attempted.
+		databases: []*Database{{Name: "DB1"}},
+	}
+	sink := &recordingDiagnosticSink{}
+	scheduledAt := time.Now().Add(-time.Second)
+
+	scraper.runHARMCycle(context.Background(), sink, scheduledAt, "ticker")
+
+	if len(sink.batches) != 1 {
+		t.Fatalf("expected one runtime batch, got %d", len(sink.batches))
+	}
+	runtime := sink.batches[0].Runtime
+	if runtime == nil {
+		t.Fatal("HARM cycle did not emit a runtime sample")
+	}
+	if runtime.Scheduler != "harm" {
+		t.Fatalf("scheduler = %q, want harm", runtime.Scheduler)
+	}
+	if runtime.Trigger != "ticker" {
+		t.Fatalf("trigger = %q, want ticker", runtime.Trigger)
+	}
+	if runtime.ScraperInstance != "test-instance" {
+		t.Fatalf("scraper instance = %q", runtime.ScraperInstance)
+	}
+	if runtime.ConfiguredIntervalSeconds != (HARMConfig{}).GetInterval().Seconds() {
+		t.Fatalf("configured interval = %v", runtime.ConfiguredIntervalSeconds)
+	}
+	if runtime.ConfiguredQueryTimeoutSeconds == nil {
+		t.Fatal("configured query timeout must be reported")
+	}
+	if runtime.DatabasesAttempted != 0 || runtime.DatabasesSucceeded != 0 {
+		t.Fatalf("a database that is not ready must not count as an attempt: attempted=%d succeeded=%d",
+			runtime.DatabasesAttempted, runtime.DatabasesSucceeded)
+	}
+	if runtime.SchedulingLagSeconds <= 0 {
+		t.Fatalf("scheduling lag = %v, want a positive measurement", runtime.SchedulingLagSeconds)
 	}
 }

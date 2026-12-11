@@ -42,40 +42,118 @@ func (e *Scraper) RunHARMCollection(ctx context.Context, sink DiagnosticEventSin
 		return
 	}
 
-	run := func() {
-		for _, database := range e.databases {
-			if ctx.Err() != nil {
-				return
-			}
-			e.collectDiagnosticAlerts(ctx, sink, database)
-		}
-	}
+	interval := e.HARM.GetInterval()
+	e.logger.Info("Starting HARM diagnostic alert collection",
+		"interval", interval, "query_timeout", e.HARM.GetQueryTimeout())
 
-	run()
-	ticker := time.NewTicker(e.HARM.GetInterval())
-	defer ticker.Stop()
+	e.runHARMCycle(ctx, sink, time.Now(), "startup")
+	if ctx.Err() != nil {
+		return
+	}
+	// Schedule from completion so a fleet-wide pass that outruns the interval
+	// cannot queue a catch-up burst across every database.
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			run()
+		case scheduledAt := <-timer.C:
+			e.runHARMCycle(ctx, sink, scheduledAt, "ticker")
+			if ctx.Err() != nil {
+				return
+			}
+			timer.Reset(interval)
 		}
 	}
 }
 
-func (e *Scraper) collectDiagnosticAlerts(ctx context.Context, sink DiagnosticEventSink, database *Database) {
+// runHARMCycle collects every database once and records what the cycle cost.
+// Each database still writes its own transaction, so one unreachable target
+// cannot discard another's evidence; the runtime sample describes the cycle as
+// a whole, the way the scheduled, activity and DCD collectors do.
+func (e *Scraper) runHARMCycle(ctx context.Context, sink DiagnosticEventSink, scheduledAt time.Time, trigger string) {
+	startedAt := time.Now()
+	attempted := 0
+	succeeded := 0
+	errorCount := 0
+	eventCount := 0
+
+	for _, database := range e.databases {
+		if ctx.Err() != nil {
+			return
+		}
+		collected, events, err := e.collectDiagnosticAlerts(ctx, sink, database)
+		if !collected {
+			continue
+		}
+		attempted++
+		if err != nil {
+			errorCount++
+			continue
+		}
+		succeeded++
+		eventCount += events
+	}
+
+	finishedAt := time.Now()
+	queryTimeoutSeconds := e.HARM.GetQueryTimeout().Seconds()
+	interval := e.HARM.GetInterval()
+	missed := int64(0)
+	if interval > 0 {
+		missed = int64(finishedAt.Sub(startedAt) / interval)
+	}
+	batch := SampleBatch{
+		Runtime: &RuntimeSample{
+			Scheduler:                     "harm",
+			Trigger:                       trigger,
+			ScraperInstance:               e.instanceName,
+			HAScope:                       e.HighAvailability.GetScope(),
+			ScheduledAt:                   scheduledAt,
+			StartedAt:                     startedAt,
+			CollectionFinishedAt:          finishedAt,
+			ConfiguredIntervalSeconds:     interval.Seconds(),
+			ConfiguredQueryTimeoutSeconds: &queryTimeoutSeconds,
+			SchedulingLagSeconds:          nonNegativeDuration(startedAt.Sub(scheduledAt)).Seconds(),
+			CollectionDurationSeconds:     finishedAt.Sub(startedAt).Seconds(),
+			MissedIntervals:               missed,
+			DatabasesAttempted:            attempted,
+			DatabasesSucceeded:            succeeded,
+			SampleCount:                   eventCount,
+			ErrorCount:                    errorCount,
+		},
+	}
+	summary := ScrapeSummary{
+		StartedAt:       startedAt,
+		FinishedAt:      finishedAt,
+		DurationSeconds: finishedAt.Sub(startedAt).Seconds(),
+		TotalErrors:     errorCount,
+		SampleCount:     eventCount,
+	}
+	if err := sink.WriteSamples(ctx, batch, summary); err != nil {
+		e.logger.Error("Unable to persist HARM collector runtime telemetry", "error", err)
+	}
+}
+
+// collectDiagnosticAlerts reports whether the database was actually queried,
+// how many events were stored, and the failure if one occurred. A quarantined
+// or still-starting database is not an attempt and not an error.
+func (e *Scraper) collectDiagnosticAlerts(
+	ctx context.Context,
+	sink DiagnosticEventSink,
+	database *Database,
+) (bool, int, error) {
 	if !database.StartupReady() || !database.IsActive() {
-		return
+		return false, 0, nil
 	}
 
 	started := time.Now()
 	collectedAt := started.UTC()
 	checkpoint, found, err := sink.DiagnosticCheckpoint(ctx, database.Name)
 	if err != nil {
-		e.writeDiagnosticFailure(ctx, sink, database.Name, collectedAt, started,
-			fmt.Errorf("load HARM diagnostic checkpoint: %w", err))
-		return
+		err = fmt.Errorf("load HARM diagnostic checkpoint: %w", err)
+		e.writeDiagnosticFailure(ctx, sink, database.Name, collectedAt, started, err)
+		return true, 0, err
 	}
 	from, scanThrough := diagnosticScanWindow(collectedAt, checkpoint, found,
 		e.HARM.GetInitialLookback(), e.HARM.GetOverlap())
@@ -86,7 +164,7 @@ func (e *Scraper) collectDiagnosticAlerts(ctx context.Context, sink DiagnosticEv
 	if err != nil {
 		database.quarantineConnectionFailure(err)
 		e.writeDiagnosticFailure(ctx, sink, database.Name, collectedAt, started, err)
-		return
+		return true, 0, err
 	}
 
 	status := newScrapeStatus(collectedAt, database.Name, "harm.alert_log", started, len(events), nil)
@@ -107,10 +185,11 @@ func (e *Scraper) collectDiagnosticAlerts(ctx context.Context, sink DiagnosticEv
 	}
 	if err := sink.WriteSamples(ctx, batch, summary); err != nil {
 		e.logger.Error("Unable to persist HARM diagnostic events", "database", database.Name, "error", err)
-		return
+		return true, 0, err
 	}
 	e.logger.Debug("Collected HARM diagnostic events", "database", database.Name,
 		"events", len(events), "from", from, "through", scanThrough)
+	return true, len(events), nil
 }
 
 func diagnosticScanWindow(

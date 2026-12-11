@@ -3,7 +3,10 @@
     "list": [
       {
         "builtIn": 1,
-        "datasource": {"type": "grafana", "uid": "-- Grafana --"},
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
         "enable": true,
         "hide": true,
         "iconColor": "rgba(0, 211, 255, 1)",
@@ -21,359 +24,2757 @@
   "liveNow": false,
   "panels": [
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current physical size of the PostgreSQL database containing Harry, including indexes and TOAST.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}, "unit": "bytes"}, "overrides": []},
-      "gridPos": {"h": 4, "w": 3, "x": 0, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 0,
+        "y": 0
+      },
       "id": 1,
-      "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select pg_database_size(current_database())::double precision as value;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select pg_database_size(current_database())::double precision as value;",
+          "refId": "A"
+        }
+      ],
       "title": "Repository Size",
       "type": "stat"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Planner row estimates from Harry partition leaves and non-partitioned repository tables. No retained sample table is scanned.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "blue", "value": null}]}, "unit": "short"}, "overrides": []},
-      "gridPos": {"h": 4, "w": 3, "x": 3, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 3,
+        "y": 0
+      },
       "id": 2,
-      "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with roots as (\n  select c.oid\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind = 'p'\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n), leaf_rows as (\n  select greatest(c.reltuples, 0)::numeric as rows\n  from roots r\n  cross join lateral pg_partition_tree(r.oid) t\n  join pg_class c on c.oid = t.relid\n  where t.isleaf\n), regular_rows as (\n  select greatest(c.reltuples, 0)::numeric as rows\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind in ('r', 'm')\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and not exists (select 1 from pg_inherits i where i.inhrelid = c.oid)\n)\nselect coalesce(sum(rows), 0)::double precision as value\nfrom (select rows from leaf_rows union all select rows from regular_rows) all_rows;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with roots as (\n  select c.oid\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind = 'p'\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n), leaf_rows as (\n  select greatest(c.reltuples, 0)::numeric as rows\n  from roots r\n  cross join lateral pg_partition_tree(r.oid) t\n  join pg_class c on c.oid = t.relid\n  where t.isleaf\n), regular_rows as (\n  select greatest(c.reltuples, 0)::numeric as rows\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind in ('r', 'm')\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and not exists (select 1 from pg_inherits i where i.inhrelid = c.oid)\n)\nselect coalesce(sum(rows), 0)::double precision as value\nfrom (select rows from leaf_rows union all select rows from regular_rows) all_rows;",
+          "refId": "A"
+        }
+      ],
       "title": "Estimated Harry Rows",
       "type": "stat"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Number of physical daily partition leaves currently retained by Harry tables.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}, "unit": "short"}, "overrides": []},
-      "gridPos": {"h": 4, "w": 3, "x": 6, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 6,
+        "y": 0
+      },
       "id": 3,
-      "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select count(*)::double precision as value\nfrom pg_class root\njoin pg_namespace n on n.oid = root.relnamespace\ncross join lateral pg_partition_tree(root.oid) t\nwhere n.nspname = current_schema()\n  and root.relkind = 'p'\n  and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n  and t.isleaf;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*)::double precision as value\nfrom pg_class root\njoin pg_namespace n on n.oid = root.relnamespace\ncross join lateral pg_partition_tree(root.oid) t\nwhere n.nspname = current_schema()\n  and root.relkind = 'p'\n  and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n  and t.isleaf;",
+          "refId": "A"
+        }
+      ],
       "title": "Retained Partitions",
       "type": "stat"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Age of the oldest dated Harry partition. This reflects physical retention, not only the configured value.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "decimals": 0, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 31}, {"color": "red", "value": 60}]}, "unit": "d"}, "overrides": []},
-      "gridPos": {"h": 4, "w": 3, "x": 9, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 31
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "unit": "d"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 9,
+        "y": 0
+      },
       "id": 4,
-      "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with days as (\n  select to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD') as day\n  from pg_class root\n  join pg_namespace n on n.oid = root.relnamespace\n  cross join lateral pg_partition_tree(root.oid) t\n  join pg_class child on child.oid = t.relid\n  where n.nspname = current_schema()\n    and root.relkind = 'p'\n    and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and t.isleaf\n)\nselect coalesce(current_date - min(day), 0)::double precision as value\nfrom days\nwhere day is not null;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with days as (\n  select to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD') as day\n  from pg_class root\n  join pg_namespace n on n.oid = root.relnamespace\n  cross join lateral pg_partition_tree(root.oid) t\n  join pg_class child on child.oid = t.relid\n  where n.nspname = current_schema()\n    and root.relkind = 'p'\n    and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and t.isleaf\n)\nselect coalesce(current_date - min(day), 0)::double precision as value\nfrom days\nwhere day is not null;",
+          "refId": "A"
+        }
+      ],
       "title": "Oldest Retained Data",
       "type": "stat"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current PostgreSQL backends connected to the Harry repository database.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 50}, {"color": "red", "value": 100}]}, "unit": "short"}, "overrides": []},
-      "gridPos": {"h": 4, "w": 3, "x": 12, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 12,
+        "y": 0
+      },
       "id": 5,
-      "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select numbackends::double precision as value from pg_stat_database where datname = current_database();", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select numbackends::double precision as value from pg_stat_database where datname = current_database();",
+          "refId": "A"
+        }
+      ],
       "title": "Repository Connections",
       "type": "stat"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "PostgreSQL shared-buffer hit ratio since database statistics were reset.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "decimals": 2, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "yellow", "value": 95}, {"color": "green", "value": 99}]}, "unit": "percent"}, "overrides": []},
-      "gridPos": {"h": 4, "w": 3, "x": 15, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 95
+              },
+              {
+                "color": "green",
+                "value": 99
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 15,
+        "y": 0
+      },
       "id": 6,
-      "options": {"colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select case when blks_hit + blks_read = 0 then 100 else blks_hit * 100.0 / (blks_hit + blks_read) end::double precision as value from pg_stat_database where datname = current_database();", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select case when blks_hit + blks_read = 0 then 100 else blks_hit * 100.0 / (blks_hit + blks_read) end::double precision as value from pg_stat_database where datname = current_database();",
+          "refId": "A"
+        }
+      ],
       "title": "Buffer Cache Hit",
       "type": "stat"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Latest Harry instance writing scheduled-cycle telemetry for each HA scope, plus the PostgreSQL endpoint queried by Grafana. Advisory locks are server-local and cannot be observed from a Patroni replica; this persisted heartbeat remains useful there, while CURRENT/STALE and replay delay expose replica freshness.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "state"}, "properties": [{"id": "custom.width", "value": 75}, {"id": "mappings", "value": [{"options": {"CURRENT": {"color": "green", "index": 0}, "STALE": {"color": "red", "index": 1}}, "type": "value"}]}]}, {"matcher": {"id": "byName", "options": "heartbeat_age_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 0}, {"id": "custom.width", "value": 90}]}, {"matcher": {"id": "byName", "options": "replay_delay_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 0}, {"id": "custom.width", "value": 90}]}]},
-      "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "CURRENT": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "STALE": {
+                        "color": "red",
+                        "index": 1
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "heartbeat_age_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "replay_delay_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
       "id": 34,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with latest as (\n  select distinct on (ha_scope)\n    ha_scope, scraper_instance, observed_at, configured_interval_seconds\n  from harry_latest_runtime_status\n  where scheduler = 'scheduled'\n  order by ha_scope, observed_at desc\n)\nselect\n  ha_scope as scope,\n  scraper_instance as active_scraper,\n  case\n    when extract(epoch from now() - observed_at) <= greatest(configured_interval_seconds * 3, 60) then 'CURRENT'\n    else 'STALE'\n  end as state,\n  extract(epoch from now() - observed_at)::double precision as heartbeat_age_seconds,\n  coalesce(inet_server_addr()::text, 'local') as repository_node,\n  case when pg_is_in_recovery() then 'REPLICA' else 'PRIMARY' end as repository_role,\n  case\n    when pg_is_in_recovery() and pg_last_xact_replay_timestamp() is not null\n    then extract(epoch from now() - pg_last_xact_replay_timestamp())::double precision\n  end as replay_delay_seconds\nfrom latest\norder by ha_scope;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with latest as (\n  select distinct on (ha_scope)\n    ha_scope, scraper_instance, observed_at, configured_interval_seconds\n  from harry_latest_runtime_status\n  where scheduler = 'scheduled'\n  order by ha_scope, observed_at desc\n)\nselect\n  ha_scope as scope,\n  scraper_instance as active_scraper,\n  case\n    when extract(epoch from now() - observed_at) <= greatest(configured_interval_seconds * 3, 60) then 'CURRENT'\n    else 'STALE'\n  end as state,\n  extract(epoch from now() - observed_at)::double precision as heartbeat_age_seconds,\n  coalesce(inet_server_addr()::text, 'local') as repository_node,\n  case when pg_is_in_recovery() then 'REPLICA' else 'PRIMARY' end as repository_role,\n  case\n    when pg_is_in_recovery() and pg_last_xact_replay_timestamp() is not null\n    then extract(epoch from now() - pg_last_xact_replay_timestamp())::double precision\n  end as replay_delay_seconds\nfrom latest\norder by ha_scope;",
+          "refId": "A"
+        }
+      ],
       "title": "Active Scraper and Repository Endpoint",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current physical table, index, and total allocation grouped by Harry root dataset. Values include every retained partition.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}, "unit": "bytes"}, "overrides": [{"matcher": {"id": "byName", "options": "estimated_rows"}, "properties": [{"id": "unit", "value": "short"}]}, {"matcher": {"id": "byName", "options": "partitions"}, "properties": [{"id": "unit", "value": "short"}]}]},
-      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 4},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          },
+          "unit": "bytes"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "estimated_rows"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "partitions"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
       "id": 7,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "total_bytes"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "total_bytes"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with roots as (\n  select c.oid, c.relname\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind = 'p'\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n), partitioned as (\n  select r.relname as dataset,\n         sum(pg_table_size(t.relid))::bigint as table_bytes,\n         sum(pg_indexes_size(t.relid))::bigint as index_bytes,\n         sum(pg_total_relation_size(t.relid))::bigint as total_bytes,\n         sum(greatest(c.reltuples, 0))::bigint as estimated_rows,\n         count(*)::bigint as partitions\n  from roots r\n  cross join lateral pg_partition_tree(r.oid) t\n  join pg_class c on c.oid = t.relid\n  where t.isleaf\n  group by r.relname\n), regular as (\n  select c.relname as dataset, pg_table_size(c.oid)::bigint as table_bytes,\n         pg_indexes_size(c.oid)::bigint as index_bytes,\n         pg_total_relation_size(c.oid)::bigint as total_bytes,\n         greatest(c.reltuples, 0)::bigint as estimated_rows, 0::bigint as partitions\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind in ('r', 'm')\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and not exists (select 1 from pg_inherits i where i.inhrelid = c.oid)\n)\nselect * from partitioned\nunion all\nselect * from regular\norder by total_bytes desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with roots as (\n  select c.oid, c.relname\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind = 'p'\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n), partitioned as (\n  select r.relname as dataset,\n         sum(pg_table_size(t.relid))::bigint as table_bytes,\n         sum(pg_indexes_size(t.relid))::bigint as index_bytes,\n         sum(pg_total_relation_size(t.relid))::bigint as total_bytes,\n         sum(greatest(c.reltuples, 0))::bigint as estimated_rows,\n         count(*)::bigint as partitions\n  from roots r\n  cross join lateral pg_partition_tree(r.oid) t\n  join pg_class c on c.oid = t.relid\n  where t.isleaf\n  group by r.relname\n), regular as (\n  select c.relname as dataset, pg_table_size(c.oid)::bigint as table_bytes,\n         pg_indexes_size(c.oid)::bigint as index_bytes,\n         pg_total_relation_size(c.oid)::bigint as total_bytes,\n         greatest(c.reltuples, 0)::bigint as estimated_rows, 0::bigint as partitions\n  from pg_class c\n  join pg_namespace n on n.oid = c.relnamespace\n  where n.nspname = current_schema()\n    and c.relkind in ('r', 'm')\n    and (c.relname like 'oracle\\_%' escape '\\' or c.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and not exists (select 1 from pg_inherits i where i.inhrelid = c.oid)\n)\nselect * from partitioned\nunion all\nselect * from regular\norder by total_bytes desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Harry Dataset Storage",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current physical size of each dated partition plotted by its partition day. This is a present-time partition inventory, not historical size sampling.",
-      "fieldConfig": {"defaults": {"color": {"mode": "palette-classic"}, "custom": {"axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "bars", "fillOpacity": 45, "gradientMode": "none", "hideFrom": {"legend": false, "tooltip": false, "viz": false}, "lineInterpolation": "linear", "lineWidth": 1, "pointSize": 3, "scaleDistribution": {"type": "linear"}, "showPoints": "never", "spanNulls": false, "stacking": {"group": "A", "mode": "normal"}, "thresholdsStyle": {"mode": "off"}}, "unit": "bytes"}, "overrides": []},
-      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 4},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 45,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 3,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
       "id": 8,
-      "options": {"legend": {"calcs": ["lastNotNull", "max"], "displayMode": "table", "placement": "right", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "time_series", "rawQuery": true, "rawSql": "select\n  to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD')::timestamptz as time,\n  root.relname as metric,\n  pg_total_relation_size(child.oid)::double precision as value\nfrom pg_class root\njoin pg_namespace n on n.oid = root.relnamespace\ncross join lateral pg_partition_tree(root.oid) t\njoin pg_class child on child.oid = t.relid\nwhere n.nspname = current_schema()\n  and root.relkind = 'p'\n  and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n  and t.isleaf\n  and substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$') is not null\norder by time, metric;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select\n  to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD')::timestamptz as time,\n  root.relname as metric,\n  pg_total_relation_size(child.oid)::double precision as value\nfrom pg_class root\njoin pg_namespace n on n.oid = root.relnamespace\ncross join lateral pg_partition_tree(root.oid) t\njoin pg_class child on child.oid = t.relid\nwhere n.nspname = current_schema()\n  and root.relkind = 'p'\n  and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n  and t.isleaf\n  and substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$') is not null\norder by time, metric;",
+          "refId": "A"
+        }
+      ],
       "title": "Daily Partition Storage by Dataset",
       "type": "timeseries"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Estimated physical allocation by source database. Harry's recorded rows provide the exact per-dataset share; PostgreSQL partition sizes provide physical bytes. Shared heap and index pages mean attribution remains an estimate.",
-      "fieldConfig": {"defaults": {"color": {"mode": "continuous-GrYlRd"}, "mappings": [], "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}, "unit": "bytes"}, "overrides": []},
-      "gridPos": {"h": 10, "w": 8, "x": 0, "y": 14},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 0,
+        "y": 14
+      },
       "id": 9,
-      "options": {"displayMode": "gradient", "minVizHeight": 10, "minVizWidth": 0, "namePlacement": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": true}, "showUnfilled": true, "valueMode": "color"},
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with leaf_sizes as (\n  select root.relname as dataset,\n         to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD') as sample_day,\n         pg_total_relation_size(child.oid)::numeric as bytes\n  from pg_class root\n  join pg_namespace n on n.oid = root.relnamespace\n  cross join lateral pg_partition_tree(root.oid) t\n  join pg_class child on child.oid = t.relid\n  where n.nspname = current_schema() and root.relkind = 'p'\n    and root.relname like 'oracle\\_%' escape '\\' and t.isleaf\n), accounting as (\n  select i.sample_day::date as sample_day, i.source_database, values.dataset, values.rows::numeric as rows\n  from harry_repository_daily_ingest i\n  cross join lateral (values\n    ('oracle_metric_samples', i.additional_metric_rows),\n    ('oracle_sql_samples', i.sql_sample_rows),\n    ('oracle_session_samples', i.session_sample_rows),\n    ('oracle_blocking_session_samples', i.blocking_session_sample_rows),\n    ('oracle_database_activity_samples', i.database_activity_sample_rows),\n    ('oracle_database_status_samples', i.database_status_sample_rows),\n    ('oracle_instance_samples', i.instance_sample_rows),\n    ('oracle_resource_limit_samples', i.resource_limit_sample_rows),\n    ('oracle_tablespace_samples', i.tablespace_sample_rows),\n    ('oracle_asm_diskgroup_samples', i.asm_diskgroup_sample_rows),\n    ('oracle_system_counter_samples', i.system_counter_sample_rows),\n    ('oracle_wait_class_samples', i.wait_class_sample_rows),\n    ('oracle_system_metric_samples', i.system_metric_sample_rows),\n    ('oracle_dataguard_destination_samples', i.dataguard_destination_rows),\n    ('oracle_dataguard_lag_samples', i.dataguard_lag_rows),\n    ('oracle_dataguard_process_samples', i.dataguard_process_rows),\n    ('oracle_scrape_status', i.scrape_status_rows)\n  ) values(dataset, rows)\n  where i.sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n), totals as (\n  select sample_day, dataset, sum(rows) as rows\n  from accounting\n  group by sample_day, dataset\n)\nselect a.source_database as metric,\n       sum(l.bytes * a.rows / nullif(t.rows, 0))::double precision as value\nfrom accounting a\njoin totals t using (sample_day, dataset)\njoin leaf_sizes l using (sample_day, dataset)\nwhere a.rows > 0\n  and a.source_database in (${source_database:sqlstring})\ngroup by a.source_database\norder by value desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with leaf_sizes as (\n  select root.relname as dataset,\n         to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD') as sample_day,\n         pg_total_relation_size(child.oid)::numeric as bytes\n  from pg_class root\n  join pg_namespace n on n.oid = root.relnamespace\n  cross join lateral pg_partition_tree(root.oid) t\n  join pg_class child on child.oid = t.relid\n  where n.nspname = current_schema() and root.relkind = 'p'\n    and root.relname like 'oracle\\_%' escape '\\' and t.isleaf\n), accounting as (\n  select i.sample_day::date as sample_day, i.source_database, values.dataset, values.rows::numeric as rows\n  from harry_repository_daily_ingest i\n  cross join lateral (values\n    ('oracle_metric_samples', i.additional_metric_rows),\n    ('oracle_sql_samples', i.sql_sample_rows),\n    ('oracle_session_samples', i.session_sample_rows),\n    ('oracle_blocking_session_samples', i.blocking_session_sample_rows),\n    ('oracle_database_activity_samples', i.database_activity_sample_rows),\n    ('oracle_database_status_samples', i.database_status_sample_rows),\n    ('oracle_instance_samples', i.instance_sample_rows),\n    ('oracle_resource_limit_samples', i.resource_limit_sample_rows),\n    ('oracle_tablespace_samples', i.tablespace_sample_rows),\n    ('oracle_asm_diskgroup_samples', i.asm_diskgroup_sample_rows),\n    ('oracle_system_counter_samples', i.system_counter_sample_rows),\n    ('oracle_wait_class_samples', i.wait_class_sample_rows),\n    ('oracle_system_metric_samples', i.system_metric_sample_rows),\n    ('oracle_dataguard_destination_samples', i.dataguard_destination_rows),\n    ('oracle_dataguard_lag_samples', i.dataguard_lag_rows),\n    ('oracle_dataguard_process_samples', i.dataguard_process_rows),\n    ('oracle_scrape_status', i.scrape_status_rows)\n  ) values(dataset, rows)\n  where i.sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n), totals as (\n  select sample_day, dataset, sum(rows) as rows\n  from accounting\n  group by sample_day, dataset\n)\nselect a.source_database as metric,\n       sum(l.bytes * a.rows / nullif(t.rows, 0))::double precision as value\nfrom accounting a\njoin totals t using (sample_day, dataset)\njoin leaf_sizes l using (sample_day, dataset)\nwhere a.rows > 0\n  and a.source_database in (${source_database:sqlstring})\ngroup by a.source_database\norder by value desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Estimated Storage by Source Database",
       "type": "bargauge"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Rows successfully handed to PostgreSQL by Harry during the selected range, grouped by source database. SQL text and plan counters represent successful write operations against their deduplicated dictionaries.",
-      "fieldConfig": {"defaults": {"color": {"mode": "continuous-BlYlRd"}, "mappings": [], "thresholds": {"mode": "absolute", "steps": [{"color": "blue", "value": null}]}, "unit": "short"}, "overrides": []},
-      "gridPos": {"h": 10, "w": 8, "x": 8, "y": 14},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlYlRd"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 8,
+        "y": 14
+      },
       "id": 10,
-      "options": {"displayMode": "gradient", "minVizHeight": 10, "minVizWidth": 0, "namePlacement": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": true}, "showUnfilled": true, "valueMode": "color"},
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select source_database as metric,\n       sum(additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n           session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n           database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n           tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n           wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows)::double precision as value\nfrom harry_repository_daily_ingest\nwhere sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n  and source_database in (${source_database:sqlstring})\ngroup by source_database\norder by value desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select source_database as metric,\n       sum(additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n           session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n           database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n           tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n           wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows)::double precision as value\nfrom harry_repository_daily_ingest\nwhere sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n  and source_database in (${source_database:sqlstring})\ngroup by source_database\norder by value desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Recorded Rows by Source Database",
       "type": "bargauge"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Daily rows successfully handed to PostgreSQL by Harry for each selected source database. Values come from native ingestion accounting and do not depend on planner statistics.",
-      "fieldConfig": {"defaults": {"color": {"mode": "palette-classic"}, "custom": {"axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "Recorded rows", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "line", "fillOpacity": 15, "gradientMode": "none", "hideFrom": {"legend": false, "tooltip": false, "viz": false}, "lineInterpolation": "linear", "lineWidth": 2, "pointSize": 4, "scaleDistribution": {"type": "linear"}, "showPoints": "always", "spanNulls": false, "stacking": {"group": "A", "mode": "normal"}, "thresholdsStyle": {"mode": "off"}}, "unit": "short"}, "overrides": []},
-      "gridPos": {"h": 10, "w": 8, "x": 16, "y": 14},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Recorded rows",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "always",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 14
+      },
       "id": 11,
-      "options": {"legend": {"calcs": ["sum"], "displayMode": "table", "placement": "right", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "time_series", "rawQuery": true, "rawSql": "select greatest(sample_day, $__timeFrom()) as time, source_database as metric,\n       (additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n        session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n        database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n        tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n        wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows)::double precision as value\nfrom harry_repository_daily_ingest\nwhere sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n  and source_database in (${source_database:sqlstring})\norder by time, metric;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select greatest(sample_day, $__timeFrom()) as time, source_database as metric,\n       (additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n        session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n        database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n        tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n        wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows)::double precision as value\nfrom harry_repository_daily_ingest\nwhere sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n  and source_database in (${source_database:sqlstring})\norder by time, metric;",
+          "refId": "A"
+        }
+      ],
       "title": "Daily Recorded Rows by Source Database",
       "type": "timeseries"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Partition-leaf catalog estimates and physical allocation grouped by Harry root dataset. Dead-row and maintenance counters come from this PostgreSQL node only; they are normally zero or empty on a Patroni replica because primary write and autovacuum statistics are not replayed.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "repository_role"}, "properties": [{"id": "custom.displayMode", "value": "color-background"}, {"id": "mappings", "value": [{"options": {"PRIMARY": {"color": "green", "text": "PRIMARY"}, "REPLICA": {"color": "yellow", "text": "REPLICA - LOCAL STATS"}}, "type": "value"}]}]}, {"matcher": {"id": "byName", "options": "table_bytes"}, "properties": [{"id": "unit", "value": "bytes"}]}, {"matcher": {"id": "byName", "options": "index_bytes"}, "properties": [{"id": "unit", "value": "bytes"}]}, {"matcher": {"id": "byName", "options": "total_bytes"}, "properties": [{"id": "unit", "value": "bytes"}]}]},
-      "gridPos": {"h": 11, "w": 24, "x": 0, "y": 24},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "repository_role"
+            },
+            "properties": [
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "PRIMARY": {
+                        "color": "green",
+                        "text": "PRIMARY"
+                      },
+                      "REPLICA": {
+                        "color": "yellow",
+                        "text": "REPLICA - LOCAL STATS"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "table_bytes"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "index_bytes"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "total_bytes"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
       "id": 14,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "total_bytes"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "total_bytes"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with leaf_relations as (\n  select root.relname as dataset, child.oid as relid,\n         greatest(child.reltuples, 0)::bigint as estimated_rows,\n         coalesce(s.n_dead_tup, 0)::bigint as local_dead_rows,\n         s.last_autovacuum, s.last_autoanalyze\n  from pg_class child\n  join pg_namespace n on n.oid = child.relnamespace\n  cross join lateral (select pg_partition_root(child.oid)::oid as root_oid) partition_root\n  join pg_class root on root.oid = partition_root.root_oid\n  left join pg_stat_user_tables s on s.relid = child.oid\n  where n.nspname = current_schema()\n    and child.relkind in ('r', 'm')\n    and (root.relname like 'oracle\\_%' escape '\\'\n      or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples',\n                          'harry_latest_runtime_status', 'harry_database_connection_state'))\n)\nselect case when pg_is_in_recovery() then 'REPLICA' else 'PRIMARY' end as repository_role,\n       dataset, count(*)::bigint as relations, sum(estimated_rows)::bigint as estimated_rows,\n       sum(local_dead_rows)::bigint as local_dead_rows,\n       sum(pg_table_size(relid))::bigint as table_bytes,\n       sum(pg_indexes_size(relid))::bigint as index_bytes,\n       sum(pg_total_relation_size(relid))::bigint as total_bytes,\n       max(last_autovacuum) as last_local_autovacuum,\n       max(last_autoanalyze) as last_local_autoanalyze\nfrom leaf_relations\ngroup by dataset\norder by total_bytes desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with leaf_relations as (\n  select root.relname as dataset, child.oid as relid,\n         greatest(child.reltuples, 0)::bigint as estimated_rows,\n         coalesce(s.n_dead_tup, 0)::bigint as local_dead_rows,\n         s.last_autovacuum, s.last_autoanalyze\n  from pg_class child\n  join pg_namespace n on n.oid = child.relnamespace\n  cross join lateral (select pg_partition_root(child.oid)::oid as root_oid) partition_root\n  join pg_class root on root.oid = partition_root.root_oid\n  left join pg_stat_user_tables s on s.relid = child.oid\n  where n.nspname = current_schema()\n    and child.relkind in ('r', 'm')\n    and (root.relname like 'oracle\\_%' escape '\\'\n      or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples',\n                          'harry_latest_runtime_status', 'harry_database_connection_state'))\n)\nselect case when pg_is_in_recovery() then 'REPLICA' else 'PRIMARY' end as repository_role,\n       dataset, count(*)::bigint as relations, sum(estimated_rows)::bigint as estimated_rows,\n       sum(local_dead_rows)::bigint as local_dead_rows,\n       sum(pg_table_size(relid))::bigint as table_bytes,\n       sum(pg_indexes_size(relid))::bigint as index_bytes,\n       sum(pg_total_relation_size(relid))::bigint as total_bytes,\n       max(last_autovacuum) as last_local_autovacuum,\n       max(last_autoanalyze) as last_local_autoanalyze\nfrom leaf_relations\ngroup by dataset\norder by total_bytes desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Harry Table Statistics and Maintenance Context",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Daily rows written by Harry, grouped by native repository dataset. Independent lines on a logarithmic scale expose collector-level changes without repeating the stacked total shown by the source-database panel.",
-      "fieldConfig": {"defaults": {"color": {"mode": "palette-classic"}, "custom": {"axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "Recorded rows (log scale)", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "line", "fillOpacity": 5, "gradientMode": "none", "hideFrom": {"legend": false, "tooltip": false, "viz": false}, "lineInterpolation": "linear", "lineWidth": 2, "pointSize": 4, "scaleDistribution": {"log": 10, "type": "log"}, "showPoints": "auto", "spanNulls": false, "stacking": {"group": "A", "mode": "none"}, "thresholdsStyle": {"mode": "off"}}, "unit": "short"}, "overrides": []},
-      "gridPos": {"h": 10, "w": 16, "x": 0, "y": 35},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Recorded rows (log scale)",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "log": 10,
+              "type": "log"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 16,
+        "x": 0,
+        "y": 35
+      },
       "id": 24,
-      "options": {"legend": {"calcs": ["sum"], "displayMode": "table", "placement": "right", "showLegend": true}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "time_series", "rawQuery": true, "rawSql": "select greatest(i.sample_day, $__timeFrom()) as time, values.dataset as metric, sum(values.rows)::double precision as value\nfrom harry_repository_daily_ingest i\ncross join lateral (values\n  ('Additional metrics', i.additional_metric_rows),\n  ('SQL samples', i.sql_sample_rows),\n  ('SQL text writes', i.sql_text_writes),\n  ('SQL cursor metadata', i.sql_cursor_metadata_writes),\n  ('SQL plan operations', i.sql_plan_operation_writes),\n  ('Session samples', i.session_sample_rows),\n  ('Blocking sessions', i.blocking_session_sample_rows),\n  ('Database activity', i.database_activity_sample_rows),\n  ('Database status', i.database_status_sample_rows),\n  ('Instance samples', i.instance_sample_rows),\n  ('Resource limits', i.resource_limit_sample_rows),\n  ('Tablespaces', i.tablespace_sample_rows),\n  ('ASM diskgroups', i.asm_diskgroup_sample_rows),\n  ('System counters', i.system_counter_sample_rows),\n  ('Wait classes', i.wait_class_sample_rows),\n  ('System metrics', i.system_metric_sample_rows),\n  ('Data Guard destinations', i.dataguard_destination_rows),\n  ('Data Guard lag', i.dataguard_lag_rows),\n  ('Data Guard processes', i.dataguard_process_rows),\n  ('Scrape status', i.scrape_status_rows)\n) values(dataset, rows)\nwhere i.sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n  and i.source_database in (${source_database:sqlstring})\ngroup by i.sample_day, values.dataset\nhaving sum(values.rows) > 0\norder by time, metric;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select greatest(i.sample_day, $__timeFrom()) as time, values.dataset as metric, sum(values.rows)::double precision as value\nfrom harry_repository_daily_ingest i\ncross join lateral (values\n  ('Additional metrics', i.additional_metric_rows),\n  ('SQL samples', i.sql_sample_rows),\n  ('SQL text writes', i.sql_text_writes),\n  ('SQL cursor metadata', i.sql_cursor_metadata_writes),\n  ('SQL plan operations', i.sql_plan_operation_writes),\n  ('Session samples', i.session_sample_rows),\n  ('Blocking sessions', i.blocking_session_sample_rows),\n  ('Database activity', i.database_activity_sample_rows),\n  ('Database status', i.database_status_sample_rows),\n  ('Instance samples', i.instance_sample_rows),\n  ('Resource limits', i.resource_limit_sample_rows),\n  ('Tablespaces', i.tablespace_sample_rows),\n  ('ASM diskgroups', i.asm_diskgroup_sample_rows),\n  ('System counters', i.system_counter_sample_rows),\n  ('Wait classes', i.wait_class_sample_rows),\n  ('System metrics', i.system_metric_sample_rows),\n  ('Data Guard destinations', i.dataguard_destination_rows),\n  ('Data Guard lag', i.dataguard_lag_rows),\n  ('Data Guard processes', i.dataguard_process_rows),\n  ('Scrape status', i.scrape_status_rows)\n) values(dataset, rows)\nwhere i.sample_day between\n    (date_trunc('day', ($__timeFrom()) at time zone 'UTC') at time zone 'UTC')\n    and (date_trunc('day', ($__timeTo()) at time zone 'UTC') at time zone 'UTC')\n  and i.source_database in (${source_database:sqlstring})\ngroup by i.sample_day, values.dataset\nhaving sum(values.rows) > 0\norder by time, metric;",
+          "refId": "A"
+        }
+      ],
       "title": "Daily Recorded Rows by Dataset (Log Scale)",
       "type": "timeseries"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Latest accounting flush and dataset-specific sample timestamps. Accounting flushes every five minutes; stale values indicate PostgreSQL writes, scraper lifecycle, or collector output should be investigated.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "source_database"}, "properties": [{"id": "displayName", "value": "Database"}, {"id": "custom.width", "value": 130}]}, {"matcher": {"id": "byName", "options": "flush_age_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 0}]}, {"matcher": {"id": "byName", "options": "today_rows"}, "properties": [{"id": "unit", "value": "short"}]}]},
-      "gridPos": {"h": 10, "w": 8, "x": 16, "y": 35},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source_database"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Database"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flush_age_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "today_rows"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 35
+      },
       "id": 25,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "flush_age_seconds"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "flush_age_seconds"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select source_database, max(last_flushed_at) as last_accounting_flush,\n       extract(epoch from now() - max(last_flushed_at))::double precision as flush_age_seconds,\n       max(last_sample_at) as last_repository_sample,\n       max(last_sql_sample_at) as last_sql_sample,\n       max(last_session_sample_at) as last_session_sample,\n       max(last_database_activity_sample_at) as last_activity_sample,\n       sum(case when sample_day::date = (now() at time zone 'UTC')::date then\n         additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n         session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n         database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n         tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n         wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows else 0 end)::bigint as today_rows\nfrom harry_repository_daily_ingest\nwhere source_database in (${source_database:sqlstring})\ngroup by source_database\norder by flush_age_seconds desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select source_database, max(last_flushed_at) as last_accounting_flush,\n       extract(epoch from now() - max(last_flushed_at))::double precision as flush_age_seconds,\n       max(last_sample_at) as last_repository_sample,\n       max(last_sql_sample_at) as last_sql_sample,\n       max(last_session_sample_at) as last_session_sample,\n       max(last_database_activity_sample_at) as last_activity_sample,\n       sum(case when sample_day::date = (now() at time zone 'UTC')::date then\n         additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n         session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n         database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n         tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n         wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows else 0 end)::bigint as today_rows\nfrom harry_repository_daily_ingest\nwhere source_database in (${source_database:sqlstring})\ngroup by source_database\norder by flush_age_seconds desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Repository Ingestion Continuity",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Currently executing or transaction-active PostgreSQL statements lasting at least one second. This includes scraper writes, Grafana reads, maintenance, and ad-hoc sessions.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "query_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 2}]}, {"matcher": {"id": "byName", "options": "transaction_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 2}]}]},
-      "gridPos": {"h": 11, "w": 12, "x": 0, "y": 45},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transaction_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 12,
+        "x": 0,
+        "y": 45
+      },
       "id": 16,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "query_seconds"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "query_seconds"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select pid, usename, application_name, client_addr, state, wait_event_type, wait_event,\n       extract(epoch from now() - query_start)::double precision as query_seconds,\n       extract(epoch from now() - xact_start)::double precision as transaction_seconds,\n       left(query, 1000) as query\nfrom pg_stat_activity\nwhere datname = current_database()\n  and pid <> pg_backend_pid()\n  and state <> 'idle'\n  and query_start < now() - interval '1 second'\norder by query_start;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select pid, usename, application_name, client_addr, state, wait_event_type, wait_event,\n       extract(epoch from now() - query_start)::double precision as query_seconds,\n       extract(epoch from now() - xact_start)::double precision as transaction_seconds,\n       left(query, 1000) as query\nfrom pg_stat_activity\nwhere datname = current_database()\n  and pid <> pg_backend_pid()\n  and state <> 'idle'\n  and query_start < now() - interval '1 second'\norder by query_start;",
+          "refId": "A"
+        }
+      ],
       "title": "Current Long-Running Repository Queries",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current PostgreSQL sessions whose application_name identifies Grafana. Historical attribution requires a dedicated Grafana database role because pg_stat_statements does not retain application_name.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "backend_seconds"}, "properties": [{"id": "unit", "value": "s"}]}, {"matcher": {"id": "byName", "options": "query_seconds"}, "properties": [{"id": "unit", "value": "s"}]}]},
-      "gridPos": {"h": 11, "w": 12, "x": 12, "y": 45},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "backend_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 12,
+        "x": 12,
+        "y": 45
+      },
       "id": 17,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select pid, usename, application_name, client_addr, state, wait_event_type, wait_event,\n       extract(epoch from now() - backend_start)::double precision as backend_seconds,\n       case when query_start is null then null else extract(epoch from now() - query_start)::double precision end as query_seconds,\n       left(query, 1000) as query\nfrom pg_stat_activity\nwhere datname = current_database()\n  and pid <> pg_backend_pid()\n  and application_name ilike '%grafana%'\norder by state, query_start nulls last;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select pid, usename, application_name, client_addr, state, wait_event_type, wait_event,\n       extract(epoch from now() - backend_start)::double precision as backend_seconds,\n       case when query_start is null then null else extract(epoch from now() - query_start)::double precision end as query_seconds,\n       left(query, 1000) as query\nfrom pg_stat_activity\nwhere datname = current_database()\n  and pid <> pg_backend_pid()\n  and application_name ilike '%grafana%'\norder by state, query_start nulls last;",
+          "refId": "A"
+        }
+      ],
       "title": "Current Grafana Repository Sessions",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "1 when pg_stat_statements exists and is loaded through shared_preload_libraries; otherwise historical repository query analysis is unavailable.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "mappings": [{"options": {"0": {"color": "yellow", "text": "DISABLED"}, "1": {"color": "green", "text": "ENABLED"}}, "type": "value"}], "thresholds": {"mode": "absolute", "steps": [{"color": "yellow", "value": null}, {"color": "green", "value": 1}]}, "unit": "none"}, "overrides": []},
-      "gridPos": {"h": 6, "w": 4, "x": 0, "y": 56},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "color": "yellow",
+                  "text": "DISABLED"
+                },
+                "1": {
+                  "color": "green",
+                  "text": "ENABLED"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "yellow",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 4,
+        "x": 0,
+        "y": 56
+      },
       "id": 18,
-      "options": {"colorMode": "background", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select case\n  when to_regclass('pg_stat_statements') is not null\n   and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ','))\n  then 1 else 0 end::double precision as value;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select case\n  when to_regclass('pg_stat_statements') is not null\n   and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ','))\n  then 1 else 0 end::double precision as value;",
+          "refId": "A"
+        }
+      ],
       "title": "Query History",
       "type": "stat"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Worst single completed execution observed for each normalized Harry repository read since pg_stat_statements was reset. This exposes one-off retention scans and unusually expensive dashboard requests that cumulative workload ranking can hide.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "max_exec_ms"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "mean_exec_ms"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "rows_per_call"}, "properties": [{"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "query"}, "properties": [{"id": "custom.width", "value": 420}]}]},
-      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 62},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "max_exec_ms"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mean_exec_ms"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rows_per_call"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 420
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 62
+      },
       "id": 38,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "max_exec_ms"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "max_exec_ms"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with capability as (\n  select to_regclass('pg_stat_statements') is not null\n     and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ',')) as enabled\n), payload as (\n  select case when enabled then query_to_xml($sql$\n    select queryid, calls, max_exec_time as max_exec_ms, mean_exec_time as mean_exec_ms,\n           rows::double precision / nullif(calls, 0) as rows_per_call,\n           shared_blks_read::double precision / nullif(calls, 0) as blocks_read_per_call,\n           temp_blks_written::double precision / nullif(calls, 0) as temp_blocks_per_call,\n           left(query, 2000) as query\n    from pg_stat_statements\n    where dbid = (select oid from pg_database where datname = current_database())\n      and ltrim(query) ~* '^(select|with)'\n      and query ~* '(oracle|harry)_[a-z0-9_]+'\n      and query not ilike '%pg_stat_statements%'\n    order by max_exec_time desc\n    limit 30\n  $sql$, true, false, '') else '<table/>'::xml end as doc\n  from capability\n)\nselect x.queryid, x.calls, x.max_exec_ms, x.mean_exec_ms, x.rows_per_call,\n       x.blocks_read_per_call, x.temp_blocks_per_call, x.query\nfrom payload\ncross join lateral xmltable('/table/row' passing payload.doc columns\n  queryid bigint path 'queryid', calls bigint path 'calls',\n  max_exec_ms double precision path 'max_exec_ms', mean_exec_ms double precision path 'mean_exec_ms',\n  rows_per_call double precision path 'rows_per_call',\n  blocks_read_per_call double precision path 'blocks_read_per_call',\n  temp_blocks_per_call double precision path 'temp_blocks_per_call', query text path 'query') x\norder by max_exec_ms desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with capability as (\n  select to_regclass('pg_stat_statements') is not null\n     and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ',')) as enabled\n), payload as (\n  select case when enabled then query_to_xml($sql$\n    select queryid, calls, max_exec_time as max_exec_ms, mean_exec_time as mean_exec_ms,\n           rows::double precision / nullif(calls, 0) as rows_per_call,\n           shared_blks_read::double precision / nullif(calls, 0) as blocks_read_per_call,\n           temp_blks_written::double precision / nullif(calls, 0) as temp_blocks_per_call,\n           left(query, 2000) as query\n    from pg_stat_statements\n    where dbid = (select oid from pg_database where datname = current_database())\n      and ltrim(query) ~* '^(select|with)'\n      and query ~* '(oracle|harry)_[a-z0-9_]+'\n      and query not ilike '%pg_stat_statements%'\n    order by max_exec_time desc\n    limit 30\n  $sql$, true, false, '') else '<table/>'::xml end as doc\n  from capability\n)\nselect x.queryid, x.calls, x.max_exec_ms, x.mean_exec_ms, x.rows_per_call,\n       x.blocks_read_per_call, x.temp_blocks_per_call, x.query\nfrom payload\ncross join lateral xmltable('/table/row' passing payload.doc columns\n  queryid bigint path 'queryid', calls bigint path 'calls',\n  max_exec_ms double precision path 'max_exec_ms', mean_exec_ms double precision path 'mean_exec_ms',\n  rows_per_call double precision path 'rows_per_call',\n  blocks_read_per_call double precision path 'blocks_read_per_call',\n  temp_blocks_per_call double precision path 'temp_blocks_per_call', query text path 'query') x\norder by max_exec_ms desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Slowest Individual Repository Reads",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Highest average execution time for normalized Harry repository reads called at least three times since pg_stat_statements was reset. The minimum call count separates repeatable inefficiency from one-off outliers.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "mean_exec_ms"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "max_exec_ms"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "rows_per_call"}, "properties": [{"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "query"}, "properties": [{"id": "custom.width", "value": 420}]}]},
-      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 62},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mean_exec_ms"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "max_exec_ms"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rows_per_call"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 420
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 62
+      },
       "id": 39,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "mean_exec_ms"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "mean_exec_ms"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with capability as (\n  select to_regclass('pg_stat_statements') is not null\n     and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ',')) as enabled\n), payload as (\n  select case when enabled then query_to_xml($sql$\n    select queryid, calls, mean_exec_time as mean_exec_ms, max_exec_time as max_exec_ms,\n           rows::double precision / nullif(calls, 0) as rows_per_call,\n           shared_blks_read::double precision / nullif(calls, 0) as blocks_read_per_call,\n           temp_blks_written::double precision / nullif(calls, 0) as temp_blocks_per_call,\n           left(query, 2000) as query\n    from pg_stat_statements\n    where dbid = (select oid from pg_database where datname = current_database())\n      and ltrim(query) ~* '^(select|with)'\n      and query ~* '(oracle|harry)_[a-z0-9_]+'\n      and query not ilike '%pg_stat_statements%'\n      and calls >= 3\n    order by mean_exec_time desc\n    limit 30\n  $sql$, true, false, '') else '<table/>'::xml end as doc\n  from capability\n)\nselect x.queryid, x.calls, x.mean_exec_ms, x.max_exec_ms, x.rows_per_call,\n       x.blocks_read_per_call, x.temp_blocks_per_call, x.query\nfrom payload\ncross join lateral xmltable('/table/row' passing payload.doc columns\n  queryid bigint path 'queryid', calls bigint path 'calls',\n  mean_exec_ms double precision path 'mean_exec_ms', max_exec_ms double precision path 'max_exec_ms',\n  rows_per_call double precision path 'rows_per_call',\n  blocks_read_per_call double precision path 'blocks_read_per_call',\n  temp_blocks_per_call double precision path 'temp_blocks_per_call', query text path 'query') x\norder by mean_exec_ms desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with capability as (\n  select to_regclass('pg_stat_statements') is not null\n     and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ',')) as enabled\n), payload as (\n  select case when enabled then query_to_xml($sql$\n    select queryid, calls, mean_exec_time as mean_exec_ms, max_exec_time as max_exec_ms,\n           rows::double precision / nullif(calls, 0) as rows_per_call,\n           shared_blks_read::double precision / nullif(calls, 0) as blocks_read_per_call,\n           temp_blks_written::double precision / nullif(calls, 0) as temp_blocks_per_call,\n           left(query, 2000) as query\n    from pg_stat_statements\n    where dbid = (select oid from pg_database where datname = current_database())\n      and ltrim(query) ~* '^(select|with)'\n      and query ~* '(oracle|harry)_[a-z0-9_]+'\n      and query not ilike '%pg_stat_statements%'\n      and calls >= 3\n    order by mean_exec_time desc\n    limit 30\n  $sql$, true, false, '') else '<table/>'::xml end as doc\n  from capability\n)\nselect x.queryid, x.calls, x.mean_exec_ms, x.max_exec_ms, x.rows_per_call,\n       x.blocks_read_per_call, x.temp_blocks_per_call, x.query\nfrom payload\ncross join lateral xmltable('/table/row' passing payload.doc columns\n  queryid bigint path 'queryid', calls bigint path 'calls',\n  mean_exec_ms double precision path 'mean_exec_ms', max_exec_ms double precision path 'max_exec_ms',\n  rows_per_call double precision path 'rows_per_call',\n  blocks_read_per_call double precision path 'blocks_read_per_call',\n  temp_blocks_per_call double precision path 'temp_blocks_per_call', query text path 'query') x\norder by mean_exec_ms desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Slowest Repeatable Repository Reads",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Normalized Harry repository reads ranked by cumulative execution time since pg_stat_statements was reset. This identifies sustained PostgreSQL workload rather than isolated slow executions.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "total_exec_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "mean_exec_ms"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "max_exec_ms"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "rows_per_call"}, "properties": [{"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "query"}, "properties": [{"id": "custom.width", "value": 520}]}]},
-      "gridPos": {"h": 10, "w": 24, "x": 0, "y": 72},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "total_exec_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mean_exec_ms"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "max_exec_ms"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rows_per_call"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 520
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 72
+      },
       "id": 19,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "total_exec_seconds"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "total_exec_seconds"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with capability as (\n  select to_regclass('pg_stat_statements') is not null\n     and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ',')) as enabled\n), payload as (\n  select case when enabled then query_to_xml($sql$\n    select queryid, calls, total_exec_time / 1000.0 as total_exec_seconds,\n           mean_exec_time as mean_exec_ms, max_exec_time as max_exec_ms,\n           rows::double precision / nullif(calls, 0) as rows_per_call,\n           shared_blks_read::double precision / nullif(calls, 0) as blocks_read_per_call,\n           temp_blks_written::double precision / nullif(calls, 0) as temp_blocks_per_call,\n           left(query, 2000) as query\n    from pg_stat_statements\n    where dbid = (select oid from pg_database where datname = current_database())\n      and ltrim(query) ~* '^(select|with)'\n      and query ~* '(oracle|harry)_[a-z0-9_]+'\n      and query not ilike '%pg_stat_statements%'\n    order by total_exec_time desc\n    limit 30\n  $sql$, true, false, '') else '<table/>'::xml end as doc\n  from capability\n)\nselect x.queryid, x.calls, x.total_exec_seconds, x.mean_exec_ms, x.max_exec_ms,\n       x.rows_per_call, x.blocks_read_per_call, x.temp_blocks_per_call, x.query\nfrom payload\ncross join lateral xmltable('/table/row' passing payload.doc columns\n  queryid bigint path 'queryid', calls bigint path 'calls',\n  total_exec_seconds double precision path 'total_exec_seconds',\n  mean_exec_ms double precision path 'mean_exec_ms', max_exec_ms double precision path 'max_exec_ms',\n  rows_per_call double precision path 'rows_per_call',\n  blocks_read_per_call double precision path 'blocks_read_per_call',\n  temp_blocks_per_call double precision path 'temp_blocks_per_call', query text path 'query') x\norder by total_exec_seconds desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with capability as (\n  select to_regclass('pg_stat_statements') is not null\n     and 'pg_stat_statements' = any(string_to_array(replace(current_setting('shared_preload_libraries'), ' ', ''), ',')) as enabled\n), payload as (\n  select case when enabled then query_to_xml($sql$\n    select queryid, calls, total_exec_time / 1000.0 as total_exec_seconds,\n           mean_exec_time as mean_exec_ms, max_exec_time as max_exec_ms,\n           rows::double precision / nullif(calls, 0) as rows_per_call,\n           shared_blks_read::double precision / nullif(calls, 0) as blocks_read_per_call,\n           temp_blks_written::double precision / nullif(calls, 0) as temp_blocks_per_call,\n           left(query, 2000) as query\n    from pg_stat_statements\n    where dbid = (select oid from pg_database where datname = current_database())\n      and ltrim(query) ~* '^(select|with)'\n      and query ~* '(oracle|harry)_[a-z0-9_]+'\n      and query not ilike '%pg_stat_statements%'\n    order by total_exec_time desc\n    limit 30\n  $sql$, true, false, '') else '<table/>'::xml end as doc\n  from capability\n)\nselect x.queryid, x.calls, x.total_exec_seconds, x.mean_exec_ms, x.max_exec_ms,\n       x.rows_per_call, x.blocks_read_per_call, x.temp_blocks_per_call, x.query\nfrom payload\ncross join lateral xmltable('/table/row' passing payload.doc columns\n  queryid bigint path 'queryid', calls bigint path 'calls',\n  total_exec_seconds double precision path 'total_exec_seconds',\n  mean_exec_ms double precision path 'mean_exec_ms', max_exec_ms double precision path 'max_exec_ms',\n  rows_per_call double precision path 'rows_per_call',\n  blocks_read_per_call double precision path 'blocks_read_per_call',\n  temp_blocks_per_call double precision path 'temp_blocks_per_call', query text path 'query') x\norder by total_exec_seconds desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Highest Total Repository Read Workload",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current ungranted locks and their owning PostgreSQL sessions.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "waiting_seconds"}, "properties": [{"id": "unit", "value": "s"}]}]},
-      "gridPos": {"h": 6, "w": 20, "x": 4, "y": 56},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "waiting_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 20,
+        "x": 4,
+        "y": 56
+      },
       "id": 20,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select a.pid, a.usename, a.application_name, l.locktype, l.mode,\n       coalesce(c.relname, l.relation::text) as relation,\n       extract(epoch from now() - a.query_start)::double precision as waiting_seconds,\n       pg_blocking_pids(a.pid) as blocking_pids, left(a.query, 1000) as query\nfrom pg_locks l\njoin pg_stat_activity a on a.pid = l.pid\nleft join pg_class c on c.oid = l.relation\nwhere not l.granted and a.datname = current_database()\norder by a.query_start;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select a.pid, a.usename, a.application_name, l.locktype, l.mode,\n       coalesce(c.relname, l.relation::text) as relation,\n       extract(epoch from now() - a.query_start)::double precision as waiting_seconds,\n       pg_blocking_pids(a.pid) as blocking_pids, left(a.query, 1000) as query\nfrom pg_locks l\njoin pg_stat_activity a on a.pid = l.pid\nleft join pg_class c on c.oid = l.relation\nwhere not l.granted and a.datname = current_database()\norder by a.query_start;",
+          "refId": "A"
+        }
+      ],
       "title": "Current PostgreSQL Lock Waits",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Previous complete UTC day compared with the preceding seven complete days. DROP and SURGE are operational review signals; workload schedules and weekends can legitimately change ingestion volume.",
-      "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "source_database"}, "properties": [{"id": "displayName", "value": "Database"}, {"id": "custom.width", "value": 130}]}, {"matcher": {"id": "byName", "options": "total_change_pct"}, "properties": [{"id": "unit", "value": "percent"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "sql_change_pct"}, "properties": [{"id": "unit", "value": "percent"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byName", "options": "review_signal"}, "properties": [{"id": "mappings", "value": [{"options": {"DROP": {"color": "red", "text": "DROP"}, "NORMAL": {"color": "green", "text": "NORMAL"}, "SURGE": {"color": "yellow", "text": "SURGE"}}, "type": "value"}]}]}]},
-      "gridPos": {"h": 11, "w": 16, "x": 0, "y": 82},
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source_database"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Database"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "total_change_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "sql_change_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "review_signal"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "DROP": {
+                        "color": "red",
+                        "text": "DROP"
+                      },
+                      "NORMAL": {
+                        "color": "green",
+                        "text": "NORMAL"
+                      },
+                      "SURGE": {
+                        "color": "yellow",
+                        "text": "SURGE"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 16,
+        "x": 0,
+        "y": 82
+      },
       "id": 26,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": false, "displayName": "review_signal"}]},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": false,
+            "displayName": "review_signal"
+          }
+        ]
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with daily as (\n  select sample_day::date as sample_day, source_database, sql_sample_rows,\n         additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n         session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n         database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n         tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n         wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows as total_rows\n  from harry_repository_daily_ingest\n  where sample_day >= date_trunc('day', now() at time zone 'UTC') - interval '8 days'\n    and source_database in (${source_database:sqlstring})\n), comparison as (\n  select source_database,\n         max(total_rows) filter (where sample_day = (now() at time zone 'UTC')::date - 1) as yesterday_rows,\n         avg(total_rows) filter (where sample_day between (now() at time zone 'UTC')::date - 8 and (now() at time zone 'UTC')::date - 2) as baseline_rows,\n         max(sql_sample_rows) filter (where sample_day = (now() at time zone 'UTC')::date - 1) as yesterday_sql_rows,\n         avg(sql_sample_rows) filter (where sample_day between (now() at time zone 'UTC')::date - 8 and (now() at time zone 'UTC')::date - 2) as baseline_sql_rows\n  from daily\n  group by source_database\n)\nselect source_database, yesterday_rows, round(baseline_rows)::bigint as baseline_rows,\n       case when baseline_rows > 0 then (yesterday_rows - baseline_rows) * 100.0 / baseline_rows end as total_change_pct,\n       yesterday_sql_rows, round(baseline_sql_rows)::bigint as baseline_sql_rows,\n       case when baseline_sql_rows > 0 then (yesterday_sql_rows - baseline_sql_rows) * 100.0 / baseline_sql_rows end as sql_change_pct,\n       case when baseline_rows >= 10000 and yesterday_rows > baseline_rows * 3 then 'SURGE'\n            when baseline_sql_rows >= 1000 and yesterday_sql_rows < baseline_sql_rows * 0.2 then 'DROP'\n            else 'NORMAL' end as review_signal\nfrom comparison\nwhere yesterday_rows is not null\norder by review_signal, abs(coalesce((yesterday_rows - baseline_rows) / nullif(baseline_rows, 0), 0)) desc;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with daily as (\n  select sample_day::date as sample_day, source_database, sql_sample_rows,\n         additional_metric_rows + sql_sample_rows + sql_text_writes + sql_cursor_metadata_writes + sql_plan_operation_writes +\n         session_sample_rows + blocking_session_sample_rows + database_activity_sample_rows +\n         database_status_sample_rows + instance_sample_rows + resource_limit_sample_rows +\n         tablespace_sample_rows + asm_diskgroup_sample_rows + system_counter_sample_rows +\n         wait_class_sample_rows + system_metric_sample_rows + dataguard_destination_rows +\n           dataguard_lag_rows + dataguard_process_rows + scrape_status_rows as total_rows\n  from harry_repository_daily_ingest\n  where sample_day >= date_trunc('day', now() at time zone 'UTC') - interval '8 days'\n    and source_database in (${source_database:sqlstring})\n), comparison as (\n  select source_database,\n         max(total_rows) filter (where sample_day = (now() at time zone 'UTC')::date - 1) as yesterday_rows,\n         avg(total_rows) filter (where sample_day between (now() at time zone 'UTC')::date - 8 and (now() at time zone 'UTC')::date - 2) as baseline_rows,\n         max(sql_sample_rows) filter (where sample_day = (now() at time zone 'UTC')::date - 1) as yesterday_sql_rows,\n         avg(sql_sample_rows) filter (where sample_day between (now() at time zone 'UTC')::date - 8 and (now() at time zone 'UTC')::date - 2) as baseline_sql_rows\n  from daily\n  group by source_database\n)\nselect source_database, yesterday_rows, round(baseline_rows)::bigint as baseline_rows,\n       case when baseline_rows > 0 then (yesterday_rows - baseline_rows) * 100.0 / baseline_rows end as total_change_pct,\n       yesterday_sql_rows, round(baseline_sql_rows)::bigint as baseline_sql_rows,\n       case when baseline_sql_rows > 0 then (yesterday_sql_rows - baseline_sql_rows) * 100.0 / baseline_sql_rows end as sql_change_pct,\n       case when baseline_rows >= 10000 and yesterday_rows > baseline_rows * 3 then 'SURGE'\n            when baseline_sql_rows >= 1000 and yesterday_sql_rows < baseline_sql_rows * 0.2 then 'DROP'\n            else 'NORMAL' end as review_signal\nfrom comparison\nwhere yesterday_rows is not null\norder by review_signal, abs(coalesce((yesterday_rows - baseline_rows) / nullif(baseline_rows, 0), 0)) desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Ingestion Change vs 7-Day Baseline",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Thirty times the average physical size of complete daily Harry partitions from the last seven days. This estimates 30 days of newly ingested partition storage before retention removes old partitions.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "blue", "value": null}]}, "unit": "bytes"}, "overrides": []},
-      "gridPos": {"h": 11, "w": 8, "x": 16, "y": 82},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 8,
+        "x": 16,
+        "y": 82
+      },
       "id": 27,
-      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.0",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "with daily_sizes as (\n  select to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD') as sample_day,\n         sum(pg_total_relation_size(child.oid))::numeric as bytes\n  from pg_class root\n  join pg_namespace n on n.oid = root.relnamespace\n  cross join lateral pg_partition_tree(root.oid) t\n  join pg_class child on child.oid = t.relid\n  where n.nspname = current_schema() and root.relkind = 'p'\n    and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and t.isleaf\n  group by 1\n)\nselect coalesce(avg(bytes) * 30, 0)::double precision as value\nfrom daily_sizes\nwhere sample_day between (now() at time zone 'UTC')::date - 7 and (now() at time zone 'UTC')::date - 1;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with daily_sizes as (\n  select to_date(substring(child.relname from '([0-9]{4}_[0-9]{2}_[0-9]{2})$'), 'YYYY_MM_DD') as sample_day,\n         sum(pg_total_relation_size(child.oid))::numeric as bytes\n  from pg_class root\n  join pg_namespace n on n.oid = root.relnamespace\n  cross join lateral pg_partition_tree(root.oid) t\n  join pg_class child on child.oid = t.relid\n  where n.nspname = current_schema() and root.relkind = 'p'\n    and (root.relname like 'oracle\\_%' escape '\\' or root.relname in ('harry_repository_daily_ingest', 'harry_runtime_samples', 'harry_latest_runtime_status', 'harry_database_connection_state'))\n    and t.isleaf\n  group by 1\n)\nselect coalesce(avg(bytes) * 30, 0)::double precision as value\nfrom daily_sizes\nwhere sample_day between (now() at time zone 'UTC')::date - 7 and (now() at time zone 'UTC')::date - 1;",
+          "refId": "A"
+        }
+      ],
       "title": "Projected 30-Day Ingest Storage",
       "type": "stat"
     },
     {
       "collapsed": false,
-      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 131},
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 131
+      },
       "id": 35,
       "panels": [],
       "title": "Dead Connection Detection",
       "type": "row"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current in-memory connection state persisted by the active Harry instance. Quarantined targets are excluded from normal collection and probed serially by DCD every configured interval.",
       "fieldConfig": {
-        "defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}},
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
         "overrides": [
-          {"matcher": {"id": "byName", "options": "state"}, "properties": [{"id": "custom.displayMode", "value": "color-background"}, {"id": "mappings", "value": [{"options": {"ACTIVE": {"color": "green", "text": "ACTIVE"}, "PROBING": {"color": "yellow", "text": "PROBING"}, "QUARANTINED": {"color": "red", "text": "QUARANTINED"}, "STARTING": {"color": "blue", "text": "STARTING"}}, "type": "value"}]}]},
-          {"matcher": {"id": "byName", "options": "queued_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 0}]},
-          {"matcher": {"id": "byName", "options": "last_probe_duration_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 3}]},
-          {"matcher": {"id": "byName", "options": "last_failure"}, "properties": [{"id": "custom.width", "value": 420}]}
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "state"
+            },
+            "properties": [
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "ACTIVE": {
+                        "color": "green",
+                        "text": "ACTIVE"
+                      },
+                      "PROBING": {
+                        "color": "yellow",
+                        "text": "PROBING"
+                      },
+                      "QUARANTINED": {
+                        "color": "red",
+                        "text": "QUARANTINED"
+                      },
+                      "STARTING": {
+                        "color": "blue",
+                        "text": "STARTING"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "queued_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_probe_duration_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_failure"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 420
+              }
+            ]
+          }
         ]
       },
-      "gridPos": {"h": 10, "w": 18, "x": 0, "y": 132},
+      "gridPos": {
+        "h": 10,
+        "w": 18,
+        "x": 0,
+        "y": 132
+      },
       "id": 36,
-      "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "cellHeight": "sm"},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
       "pluginVersion": "9.5.15",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select\n  source_database, state,\n  extract(epoch from now() - queued_at)::double precision as queued_seconds,\n  queued_at, last_failure_at, last_failure, last_probe_at,\n  last_probe_duration_seconds, last_probe_error, probe_attempts, recovered_at,\n  observed_at, scraper_instance\nfrom harry_database_connection_state\nwhere source_database in (${source_database:sqlstring})\norder by case state when 'QUARANTINED' then 0 when 'PROBING' then 1 when 'STARTING' then 2 else 3 end, queued_at nulls last, source_database;", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select\n  source_database, state,\n  extract(epoch from now() - queued_at)::double precision as queued_seconds,\n  queued_at, last_failure_at, last_failure, last_probe_at,\n  last_probe_duration_seconds, last_probe_error, probe_attempts, recovered_at,\n  observed_at, scraper_instance\nfrom harry_database_connection_state\nwhere source_database in (${source_database:sqlstring})\norder by case state when 'QUARANTINED' then 0 when 'PROBING' then 1 when 'STARTING' then 2 else 3 end, queued_at nulls last, source_database;",
+          "refId": "A"
+        }
+      ],
       "title": "Database Connection Recovery State",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current number of databases waiting for or undergoing serialized DCD recovery.",
-      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}, "unit": "short"}, "overrides": []},
-      "gridPos": {"h": 10, "w": 6, "x": 18, "y": 132},
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 6,
+        "x": 18,
+        "y": 132
+      },
       "id": 37,
-      "options": {"colorMode": "background", "graphMode": "none", "justifyMode": "center", "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto"},
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
       "pluginVersion": "9.5.15",
-      "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select count(*)::double precision as value\nfrom harry_database_connection_state\nwhere state in ('QUARANTINED', 'PROBING')\n  and source_database in (${source_database:sqlstring});", "refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select count(*)::double precision as value\nfrom harry_database_connection_state\nwhere state in ('QUARANTINED', 'PROBING')\n  and source_database in (${source_database:sqlstring});",
+          "refId": "A"
+        }
+      ],
       "title": "DCD Queue Size",
       "type": "stat"
     },
     {
+      "collapsed": false,
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 142
+      },
+      "id": 40,
+      "panels": [],
+      "title": "HARM Diagnostic Collection",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
+      "description": "Per-database state of the HARM alert-log collector. Scan lag is how far behind the durable scan boundary is: it grows while a database is unreachable and shrinks again over bounded catch-up passes. Events in last pass counts new evidence only, because an overlapping window deliberately re-reads rows that are already stored.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "success"
+            },
+            "properties": [
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "false": {
+                        "color": "red",
+                        "text": "FAILED"
+                      },
+                      "true": {
+                        "color": "green",
+                        "text": "OK"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "scan_lag_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 900
+                    },
+                    {
+                      "color": "red",
+                      "value": 3600
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "duration_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "error_message"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 420
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 18,
+        "x": 0,
+        "y": 143
+      },
+      "id": 41,
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "pluginVersion": "9.5.15",
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select s.source_database, s.success, s.collected_at, round(s.duration_seconds::numeric, 3) as duration_seconds, s.sample_count as events_last_pass, c.scanned_through, extract(epoch from now() - c.scanned_through)::double precision as scan_lag_seconds, s.error_message from oracle_latest_scrape_status s left join oracle_diagnostic_alert_checkpoints c on c.source_database = s.source_database where s.collector = 'harm.alert_log' and s.source_database in (${source_database:sqlstring}) order by s.success, scan_lag_seconds desc nulls last, s.source_database",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "HARM Collection State by Database",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
+      "description": "Wall-clock time of the most recent HARM cycle across every database. HARM queries databases serially, so a cycle approaching the configured interval means the collector is about to run continuously.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 120
+              }
+            ]
+          },
+          "unit": "s",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 6,
+        "x": 18,
+        "y": 143
+      },
+      "id": 42,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "9.5.15",
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select collection_duration_seconds::double precision as value from harry_latest_runtime_status where scheduler = 'harm' order by observed_at desc limit 1;",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "HARM Cycle Duration",
+      "type": "stat"
+    },
+    {
       "collapsed": true,
-      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 142},
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 153
+      },
       "id": 23,
       "panels": [
         {
-          "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
           "description": "Latest persisted collector result for selected Oracle databases. Failed and stale rows remain visible even when no performance samples were produced.",
-          "fieldConfig": {"defaults": {"custom": {"align": "auto", "displayMode": "auto", "inspect": false}}, "overrides": [{"matcher": {"id": "byName", "options": "data_age_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 0}]}, {"matcher": {"id": "byName", "options": "duration_seconds"}, "properties": [{"id": "unit", "value": "s"}, {"id": "decimals", "value": 3}]}, {"matcher": {"id": "byName", "options": "success"}, "properties": [{"id": "mappings", "value": [{"options": {"false": {"color": "red", "text": "FAILED"}, "true": {"color": "green", "text": "OK"}}, "type": "value"}]}]}]},
-          "gridPos": {"h": 10, "w": 15, "x": 0, "y": 143},
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "displayMode": "auto",
+                "inspect": false
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "data_age_seconds"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "duration_seconds"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 3
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "success"
+                },
+                "properties": [
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "options": {
+                          "false": {
+                            "color": "red",
+                            "text": "FAILED"
+                          },
+                          "true": {
+                            "color": "green",
+                            "text": "OK"
+                          }
+                        },
+                        "type": "value"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 15,
+            "x": 0,
+            "y": 154
+          },
           "id": 12,
-          "options": {"footer": {"enablePagination": false, "fields": "", "reducer": ["sum"], "show": false}, "showHeader": true, "sortBy": [{"desc": true, "displayName": "data_age_seconds"}]},
+          "options": {
+            "footer": {
+              "enablePagination": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true,
+            "sortBy": [
+              {
+                "desc": true,
+                "displayName": "data_age_seconds"
+              }
+            ]
+          },
           "pluginVersion": "9.5.0",
-          "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select source_database, collector, success, collected_at as last_collection,\n       extract(epoch from now() - collected_at)::double precision as data_age_seconds,\n       duration_seconds, sample_count, error_message\nfrom oracle_latest_scrape_status\nwhere source_database in (${source_database:sqlstring})\norder by success, data_age_seconds desc, source_database, collector;", "refId": "A"}],
+          "targets": [
+            {
+              "datasource": {
+                "type": "postgres",
+                "uid": "PostgreSQL"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "select source_database, collector, success, collected_at as last_collection,\n       extract(epoch from now() - collected_at)::double precision as data_age_seconds,\n       duration_seconds, sample_count, error_message\nfrom oracle_latest_scrape_status\nwhere source_database in (${source_database:sqlstring})\norder by success, data_age_seconds desc, source_database, collector;",
+              "refId": "A"
+            }
+          ],
           "title": "Harry Collector Freshness and Results",
           "type": "table"
         },
         {
-          "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
           "description": "Latest sample counts summed across selected source databases. Unexpected zeros or large changes indicate collector, privilege, connection, or workload changes.",
-          "fieldConfig": {"defaults": {"color": {"mode": "continuous-BlYlRd"}, "mappings": [], "thresholds": {"mode": "absolute", "steps": [{"color": "blue", "value": null}]}, "unit": "short"}, "overrides": []},
-          "gridPos": {"h": 10, "w": 9, "x": 15, "y": 143},
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "continuous-BlYlRd"
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 9,
+            "x": 15,
+            "y": 154
+          },
           "id": 13,
-          "options": {"displayMode": "gradient", "minVizHeight": 10, "minVizWidth": 0, "namePlacement": "auto", "orientation": "horizontal", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": true}, "showUnfilled": true, "valueMode": "color"},
+          "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 10,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": true
+            },
+            "showUnfilled": true,
+            "valueMode": "color"
+          },
           "pluginVersion": "9.5.0",
-          "targets": [{"datasource": {"type": "postgres", "uid": "PostgreSQL"}, "editorMode": "code", "format": "table", "rawQuery": true, "rawSql": "select collector as metric, sum(sample_count)::double precision as value\nfrom oracle_latest_scrape_status\nwhere source_database in (${source_database:sqlstring})\ngroup by collector\norder by value desc;", "refId": "A"}],
+          "targets": [
+            {
+              "datasource": {
+                "type": "postgres",
+                "uid": "PostgreSQL"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "select collector as metric, sum(sample_count)::double precision as value\nfrom oracle_latest_scrape_status\nwhere source_database in (${source_database:sqlstring})\ngroup by collector\norder by value desc;",
+              "refId": "A"
+            }
+          ],
           "title": "Latest Samples by Collector",
           "type": "bargauge"
         }
@@ -383,108 +2784,542 @@
     },
     {
       "collapsed": false,
-      "gridPos": {"h": 1, "w": 24,"x": 0,"y": 93},
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 93
+      },
       "id": 28,
       "panels": [],
       "title": "Scraper Runtime Pressure",
       "type": "row"
     },
     {
-      "datasource": {"type": "postgres","uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Harry collection and PostgreSQL repository time by scheduler. The repository phase includes pool wait, partition checks, writes, commit, ingest-accounting flushes, and retention work.",
       "fieldConfig": {
         "defaults": {
-          "color": {"mode": "palette-classic"},
-          "custom": {"drawStyle": "line","fillOpacity": 12,"lineInterpolation": "smooth","lineWidth": 2,"pointSize": 3,"showPoints": "never","spanNulls": false,"stacking": {"group": "A","mode": "none"}},
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 3,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
           "unit": "s"
         },
         "overrides": []
       },
-      "gridPos": {"h": 9,"w": 12,"x": 0,"y": 94},
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 94
+      },
       "id": 29,
-      "options": {"legend": {"calcs": ["lastNotNull","max"],"displayMode": "table","placement": "right","showLegend": true},"tooltip": {"mode": "multi","sort": "desc"}},
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "pluginVersion": "9.5.15",
-      "targets": [{"datasource": {"type": "postgres","uid": "PostgreSQL"},"editorMode": "code","format": "time_series","rawQuery": true,"rawSql": "select\n  date_bin(greatest('${__interval}'::interval, interval '10 seconds'), r.observed_at, '1970-01-01'::timestamptz) as time,\n  r.scheduler || ' - ' || phases.phase as metric,\n  avg(phases.seconds)::double precision as value\nfrom harry_runtime_samples r\ncross join lateral (values\n  ('Oracle collection', r.collection_duration_seconds),\n  ('PostgreSQL write', r.postgresql_write_duration_seconds),\n  ('Scheduling lag', r.scheduling_lag_seconds)\n) phases(phase, seconds)\nwhere $__timeFilter(r.observed_at)\ngroup by 1, 2\norder by 1, 2;","refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select\n  date_bin(greatest('${__interval}'::interval, interval '10 seconds'), r.observed_at, '1970-01-01'::timestamptz) as time,\n  r.scheduler || ' - ' || phases.phase as metric,\n  avg(phases.seconds)::double precision as value\nfrom harry_runtime_samples r\ncross join lateral (values\n  ('Oracle collection', r.collection_duration_seconds),\n  ('PostgreSQL write', r.postgresql_write_duration_seconds),\n  ('Scheduling lag', r.scheduling_lag_seconds)\n) phases(phase, seconds)\nwhere $__timeFilter(r.observed_at)\ngroup by 1, 2\norder by 1, 2;",
+          "refId": "A"
+        }
+      ],
       "title": "Scheduler Phase Duration",
       "type": "timeseries"
     },
     {
-      "datasource": {"type": "postgres","uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Total cycle duration includes scheduling lag, Oracle collection, and PostgreSQL repository time. A cycle approaching or exceeding its interval indicates pressure before data becomes stale.",
       "fieldConfig": {
         "defaults": {
-          "color": {"mode": "palette-classic"},
-          "custom": {"drawStyle": "line","fillOpacity": 12,"lineInterpolation": "smooth","lineWidth": 2,"pointSize": 3,"showPoints": "never","spanNulls": false,"stacking": {"group": "A","mode": "none"}},
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 3,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
           "unit": "s"
         },
         "overrides": []
       },
-      "gridPos": {"h": 9,"w": 12,"x": 12,"y": 94},
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 94
+      },
       "id": 30,
-      "options": {"legend": {"calcs": ["lastNotNull","max"],"displayMode": "table","placement": "right","showLegend": true},"tooltip": {"mode": "multi","sort": "desc"}},
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "pluginVersion": "9.5.15",
-      "targets": [{"datasource": {"type": "postgres","uid": "PostgreSQL"},"editorMode": "code","format": "time_series","rawQuery": true,"rawSql": "select\n  date_bin(greatest('${__interval}'::interval, interval '10 seconds'), r.observed_at, '1970-01-01'::timestamptz) as time,\n  r.scheduler || ' - ' || values.series as metric,\n  max(values.seconds)::double precision as value\nfrom harry_runtime_samples r\ncross join lateral (values\n  ('cycle duration', r.total_duration_seconds),\n  ('configured interval', r.configured_interval_seconds)\n) values(series, seconds)\nwhere $__timeFilter(r.observed_at)\ngroup by 1, 2\norder by 1, 2;","refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select\n  date_bin(greatest('${__interval}'::interval, interval '10 seconds'), r.observed_at, '1970-01-01'::timestamptz) as time,\n  r.scheduler || ' - ' || values.series as metric,\n  max(values.seconds)::double precision as value\nfrom harry_runtime_samples r\ncross join lateral (values\n  ('cycle duration', r.total_duration_seconds),\n  ('configured interval', r.configured_interval_seconds)\n) values(series, seconds)\nwhere $__timeFilter(r.observed_at)\ngroup by 1, 2\norder by 1, 2;",
+          "refId": "A"
+        }
+      ],
       "title": "Cycle Duration vs Configured Interval",
       "type": "timeseries"
     },
     {
-      "datasource": {"type": "postgres","uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Latest activity and scheduled-cycle timing, completion, missed-interval, and PostgreSQL write result for each HA scope.",
       "fieldConfig": {
-        "defaults": {"custom": {"align": "auto","displayMode": "auto","inspect": false}},
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
         "overrides": [
-          {"matcher": {"id": "byRegexp","options": "/.*_seconds/"},"properties": [{"id": "unit","value": "s"},{"id": "decimals","value": 3}]},
-          {"matcher": {"id": "byName","options": "postgresql_write_success"},"properties": [{"id": "mappings","value": [{"options": {"false": {"color": "red","text": "FAILED"},"true": {"color": "green","text": "OK"}},"type": "value"}]},{"id": "custom.displayMode","value": "color-background"}]}
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*_seconds/"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "postgresql_write_success"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "false": {
+                        "color": "red",
+                        "text": "FAILED"
+                      },
+                      "true": {
+                        "color": "green",
+                        "text": "OK"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              }
+            ]
+          }
         ]
       },
-      "gridPos": {"h": 9,"w": 24,"x": 0,"y": 103},
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 103
+      },
       "id": 31,
-      "options": {"footer": {"enablePagination": false,"fields": "","reducer": ["sum"],"show": false},"showHeader": true},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
       "pluginVersion": "9.5.15",
-      "targets": [{"datasource": {"type": "postgres","uid": "PostgreSQL"},"editorMode": "code","format": "table","rawQuery": true,"rawSql": "select distinct on (ha_scope, scheduler)\n  ha_scope, scheduler, scraper_instance, trigger, observed_at,\n  round(scheduling_lag_seconds::numeric, 3) as scheduling_lag_seconds,\n  round(collection_duration_seconds::numeric, 3) as collection_duration_seconds,\n  round(postgresql_write_duration_seconds::numeric, 3) as postgresql_write_duration_seconds,\n  round(total_duration_seconds::numeric, 3) as total_duration_seconds,\n  configured_interval_seconds, configured_query_timeout_seconds, missed_intervals,\n  concat(databases_succeeded, '/', databases_attempted) as databases_completed,\n  sample_count, error_count, postgresql_write_success, postgresql_error_message\nfrom harry_runtime_samples\nwhere observed_at >= now() - interval '10 minutes'\norder by ha_scope, scheduler, observed_at desc;","refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "select distinct on (ha_scope, scheduler)\n  ha_scope, scheduler, scraper_instance, trigger, observed_at,\n  round(scheduling_lag_seconds::numeric, 3) as scheduling_lag_seconds,\n  round(collection_duration_seconds::numeric, 3) as collection_duration_seconds,\n  round(postgresql_write_duration_seconds::numeric, 3) as postgresql_write_duration_seconds,\n  round(total_duration_seconds::numeric, 3) as total_duration_seconds,\n  configured_interval_seconds, configured_query_timeout_seconds, missed_intervals,\n  concat(databases_succeeded, '/', databases_attempted) as databases_completed,\n  sample_count, error_count, postgresql_write_success, postgresql_error_message\nfrom harry_runtime_samples\nwhere observed_at >= now() - interval '10 minutes'\norder by ha_scope, scheduler, observed_at desc;",
+          "refId": "A"
+        }
+      ],
       "title": "Latest Scheduler Runtime State",
       "type": "table"
     },
     {
-      "datasource": {"type": "postgres","uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Historical missed intervals, collection errors, and incomplete database passes. Zero is the expected value for every series.",
       "fieldConfig": {
         "defaults": {
-          "color": {"mode": "palette-classic"},
-          "custom": {"drawStyle": "line","fillOpacity": 8,"lineInterpolation": "stepAfter","lineWidth": 2,"pointSize": 3,"showPoints": "auto","spanNulls": false,"stacking": {"group": "A","mode": "none"}},
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "pointSize": 3,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
           "min": 0,
           "unit": "short"
         },
         "overrides": []
       },
-      "gridPos": {"h": 9,"w": 24,"x": 0,"y": 112},
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 112
+      },
       "id": 32,
-      "options": {"legend": {"calcs": ["lastNotNull","max"],"displayMode": "table","placement": "right","showLegend": true},"tooltip": {"mode": "multi","sort": "desc"}},
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
       "pluginVersion": "9.5.15",
-      "targets": [{"datasource": {"type": "postgres","uid": "PostgreSQL"},"editorMode": "code","format": "time_series","rawQuery": true,"rawSql": "select\n  date_bin(greatest('${__interval}'::interval, interval '10 seconds'), r.observed_at, '1970-01-01'::timestamptz) as time,\n  r.scheduler || ' - ' || results.series as metric,\n  max(results.value)::double precision as value\nfrom harry_runtime_samples r\ncross join lateral (values\n  ('missed intervals', r.missed_intervals),\n  ('errors', r.error_count),\n  ('databases incomplete', greatest(r.databases_attempted - r.databases_succeeded, 0))\n) results(series, value)\nwhere $__timeFilter(r.observed_at)\ngroup by 1, 2\norder by 1, 2;","refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "select\n  date_bin(greatest('${__interval}'::interval, interval '10 seconds'), r.observed_at, '1970-01-01'::timestamptz) as time,\n  r.scheduler || ' - ' || results.series as metric,\n  max(results.value)::double precision as value\nfrom harry_runtime_samples r\ncross join lateral (values\n  ('missed intervals', r.missed_intervals),\n  ('errors', r.error_count),\n  ('databases incomplete', greatest(r.databases_attempted - r.databases_succeeded, 0))\n) results(series, value)\nwhere $__timeFilter(r.observed_at)\ngroup by 1, 2\norder by 1, 2;",
+          "refId": "A"
+        }
+      ],
       "title": "Scheduler Cycle Results",
       "type": "timeseries"
     },
     {
-      "datasource": {"type": "postgres","uid": "PostgreSQL"},
+      "datasource": {
+        "type": "postgres",
+        "uid": "PostgreSQL"
+      },
       "description": "Current DCD connection state and current activity health alongside activity reliability for the selected time range, bounded to the latest six hours. ACTIVE/OK describes the present condition; RECOVERED means the latest activity collection succeeded after one or more failures in the selected window. Failure totals retain startup and connection-suspension cycles because they represent missed collection.",
       "fieldConfig": {
-        "defaults": {"custom": {"align": "auto","displayMode": "auto","inspect": false}},
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
         "overrides": [
-          {"matcher": {"id": "byName","options": "connection_state"},"properties": [{"id": "displayName","value": "Connection"},{"id": "custom.width","value": 125},{"id": "mappings","value": [{"options": {"ACTIVE": {"color": "green","text": "ACTIVE"},"PROBING": {"color": "yellow","text": "PROBING"},"QUARANTINED": {"color": "red","text": "QUARANTINED"},"STARTING": {"color": "blue","text": "STARTING"},"UNKNOWN": {"color": "gray","text": "UNKNOWN"}},"type": "value"}]},{"id": "custom.displayMode","value": "color-background"}]},
-          {"matcher": {"id": "byName","options": "activity_state"},"properties": [{"id": "displayName","value": "Activity"},{"id": "custom.width","value": 120},{"id": "mappings","value": [{"options": {"SUSPENDED": {"color": "red","text": "SUSPENDED"},"FAILING": {"color": "red","text": "FAILING"},"NO ATTEMPTS": {"color": "orange","text": "NO ATTEMPTS"},"RECOVERED": {"color": "orange","text": "RECOVERED"},"OK": {"color": "green","text": "OK"}},"type": "value"}]},{"id": "custom.displayMode","value": "color-background"}]},
-          {"matcher": {"id": "byName","options": "failure_percent"},"properties": [{"id": "unit","value": "percent"},{"id": "decimals","value": 1}]},
-          {"matcher": {"id": "byName","options": "p95_duration_seconds"},"properties": [{"id": "unit","value": "s"},{"id": "decimals","value": 3}]},
-          {"matcher": {"id": "byName","options": "maximum_duration_seconds"},"properties": [{"id": "unit","value": "s"},{"id": "decimals","value": 3}]},
-          {"matcher": {"id": "byName","options": "source_database"},"properties": [{"id": "displayName","value": "Database"},{"id": "custom.width","value": 150}]},
-          {"matcher": {"id": "byName","options": "last_failure_error"},"properties": [{"id": "custom.width","value": 420}]}
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "connection_state"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Connection"
+              },
+              {
+                "id": "custom.width",
+                "value": 125
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "ACTIVE": {
+                        "color": "green",
+                        "text": "ACTIVE"
+                      },
+                      "PROBING": {
+                        "color": "yellow",
+                        "text": "PROBING"
+                      },
+                      "QUARANTINED": {
+                        "color": "red",
+                        "text": "QUARANTINED"
+                      },
+                      "STARTING": {
+                        "color": "blue",
+                        "text": "STARTING"
+                      },
+                      "UNKNOWN": {
+                        "color": "gray",
+                        "text": "UNKNOWN"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "activity_state"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Activity"
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "SUSPENDED": {
+                        "color": "red",
+                        "text": "SUSPENDED"
+                      },
+                      "FAILING": {
+                        "color": "red",
+                        "text": "FAILING"
+                      },
+                      "NO ATTEMPTS": {
+                        "color": "orange",
+                        "text": "NO ATTEMPTS"
+                      },
+                      "RECOVERED": {
+                        "color": "orange",
+                        "text": "RECOVERED"
+                      },
+                      "OK": {
+                        "color": "green",
+                        "text": "OK"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failure_percent"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95_duration_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "maximum_duration_seconds"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source_database"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Database"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_failure_error"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 420
+              }
+            ]
+          }
         ]
       },
-      "gridPos": {"h": 10,"w": 24,"x": 0,"y": 121},
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 121
+      },
       "id": 33,
-      "options": {"footer": {"enablePagination": false,"fields": "","reducer": ["sum"],"show": false},"showHeader": true},
+      "options": {
+        "footer": {
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
       "pluginVersion": "9.5.15",
-      "targets": [{"datasource": {"type": "postgres","uid": "PostgreSQL"},"editorMode": "code","format": "table","rawQuery": true,"rawSql": "with connection_state as (\n  select source_database, state\n  from harry_database_connection_state\n  where source_database in (${source_database:sqlstring})\n), activity as (\n  select\n    source_database,\n    count(*) as attempts,\n    count(*) filter (where success) as successes,\n    count(*) filter (where not success) as failures,\n    count(*) filter (where not success and error_message ilike '%timed out%') as timeouts,\n    percentile_cont(0.95) within group (order by duration_seconds) as p95_duration_seconds,\n    max(duration_seconds) as maximum_duration_seconds,\n    max(sample_count) filter (where success) as maximum_samples,\n    max(collected_at) as latest_attempt,\n    max(collected_at) filter (where success) as latest_success,\n    max(collected_at) filter (where not success) as latest_failure,\n    (array_agg(error_message order by collected_at desc) filter (where not success))[1] as last_failure_error\n  from oracle_scrape_status\n  where collector = 'activity'\n    and collected_at >= greatest($__timeFrom(), now() - interval '6 hours')\n    and collected_at <= $__timeTo()\n    and source_database in (${source_database:sqlstring})\n  group by source_database\n), current_activity as (\n  select source_database, success\n  from oracle_latest_scrape_status\n  where collector = 'activity'\n), classified as (\n  select\n    cs.source_database,\n    coalesce(cs.state, 'UNKNOWN') as connection_state,\n    case\n      when coalesce(cs.state, 'UNKNOWN') <> 'ACTIVE' then 'SUSPENDED'\n      when coalesce(a.attempts, 0) = 0 then 'NO ATTEMPTS'\n      when not coalesce(ca.success, false) then 'FAILING'\n      when a.failures > 0 then 'RECOVERED'\n      else 'OK'\n    end as activity_state,\n    coalesce(a.attempts, 0) as attempts,\n    coalesce(a.successes, 0) as successes,\n    coalesce(a.failures, 0) as failures,\n    coalesce(a.timeouts, 0) as timeouts,\n    case when a.attempts > 0 then a.failures * 100.0 / a.attempts end as failure_percent,\n    a.p95_duration_seconds,\n    a.maximum_duration_seconds,\n    a.maximum_samples,\n    a.latest_attempt,\n    a.latest_success,\n    a.latest_failure,\n    a.last_failure_error\n  from connection_state cs\n  left join activity a using (source_database)\n  left join current_activity ca using (source_database)\n)\nselect *\nfrom classified\norder by\n  case connection_state\n    when 'QUARANTINED' then 0\n    when 'PROBING' then 1\n    when 'STARTING' then 2\n    when 'UNKNOWN' then 3\n    else 4\n  end,\n  case activity_state\n    when 'SUSPENDED' then 0\n    when 'FAILING' then 1\n    when 'NO ATTEMPTS' then 2\n    when 'RECOVERED' then 3\n    else 4\n  end,\n  failure_percent desc nulls last,\n  source_database;","refId": "A"}],
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "PostgreSQL"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "with connection_state as (\n  select source_database, state\n  from harry_database_connection_state\n  where source_database in (${source_database:sqlstring})\n), activity as (\n  select\n    source_database,\n    count(*) as attempts,\n    count(*) filter (where success) as successes,\n    count(*) filter (where not success) as failures,\n    count(*) filter (where not success and error_message ilike '%timed out%') as timeouts,\n    percentile_cont(0.95) within group (order by duration_seconds) as p95_duration_seconds,\n    max(duration_seconds) as maximum_duration_seconds,\n    max(sample_count) filter (where success) as maximum_samples,\n    max(collected_at) as latest_attempt,\n    max(collected_at) filter (where success) as latest_success,\n    max(collected_at) filter (where not success) as latest_failure,\n    (array_agg(error_message order by collected_at desc) filter (where not success))[1] as last_failure_error\n  from oracle_scrape_status\n  where collector = 'activity'\n    and collected_at >= greatest($__timeFrom(), now() - interval '6 hours')\n    and collected_at <= $__timeTo()\n    and source_database in (${source_database:sqlstring})\n  group by source_database\n), current_activity as (\n  select source_database, success\n  from oracle_latest_scrape_status\n  where collector = 'activity'\n), classified as (\n  select\n    cs.source_database,\n    coalesce(cs.state, 'UNKNOWN') as connection_state,\n    case\n      when coalesce(cs.state, 'UNKNOWN') <> 'ACTIVE' then 'SUSPENDED'\n      when coalesce(a.attempts, 0) = 0 then 'NO ATTEMPTS'\n      when not coalesce(ca.success, false) then 'FAILING'\n      when a.failures > 0 then 'RECOVERED'\n      else 'OK'\n    end as activity_state,\n    coalesce(a.attempts, 0) as attempts,\n    coalesce(a.successes, 0) as successes,\n    coalesce(a.failures, 0) as failures,\n    coalesce(a.timeouts, 0) as timeouts,\n    case when a.attempts > 0 then a.failures * 100.0 / a.attempts end as failure_percent,\n    a.p95_duration_seconds,\n    a.maximum_duration_seconds,\n    a.maximum_samples,\n    a.latest_attempt,\n    a.latest_success,\n    a.latest_failure,\n    a.last_failure_error\n  from connection_state cs\n  left join activity a using (source_database)\n  left join current_activity ca using (source_database)\n)\nselect *\nfrom classified\norder by\n  case connection_state\n    when 'QUARANTINED' then 0\n    when 'PROBING' then 1\n    when 'STARTING' then 2\n    when 'UNKNOWN' then 3\n    else 4\n  end,\n  case activity_state\n    when 'SUSPENDED' then 0\n    when 'FAILING' then 1\n    when 'NO ATTEMPTS' then 2\n    when 'RECOVERED' then 3\n    else 4\n  end,\n  failure_percent desc nulls last,\n  source_database;",
+          "refId": "A"
+        }
+      ],
       "title": "Activity Collection Reliability by Database (Selected Window)",
       "type": "table"
     }
@@ -492,13 +3327,25 @@
   "refresh": "5m",
   "schemaVersion": 36,
   "style": "dark",
-  "tags": ["harry", "postgresql", "repository", "internal"],
+  "tags": [
+    "harry",
+    "postgresql",
+    "repository",
+    "internal"
+  ],
   "templating": {
     "list": [
       {
         "allValue": null,
-        "current": {"selected": true, "text": "All", "value": "$__all"},
-        "datasource": {"type": "postgres", "uid": "PostgreSQL"},
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "datasource": {
+          "type": "postgres",
+          "uid": "PostgreSQL"
+        },
         "definition": "select source_database as __text, source_database as __value from oracle_latest_scrape_status where collector = 'scheduled' order by source_database;",
         "hide": 0,
         "includeAll": true,
@@ -515,7 +3362,10 @@
       }
     ]
   },
-  "time": {"from": "now-30d", "to": "now"},
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
   "timepicker": {},
   "timezone": "",
   "title": "Harry PostgreSQL Repository Health",
