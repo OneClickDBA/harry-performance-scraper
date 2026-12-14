@@ -473,7 +473,75 @@ create index if not exists oracle_database_activity_samples_source_idx on %s (so
 	if err := s.migrateHARMSchema(ctx); err != nil {
 		return err
 	}
+	s.migrateSQLFormatter(ctx)
 	return s.grantGrafanaRole(ctx)
+}
+
+// migrateSQLFormatter installs the presentation-only SQL formatter.
+//
+// A failure is logged and tolerated on purpose: the formatter exists so a
+// dashboard can render Oracle SQL readably, and a scraper that collects data
+// is worth more than a panel that pretty-prints. Collection must not stop
+// because a cosmetic helper could not be created.
+func (s *Sink) migrateSQLFormatter(ctx context.Context) {
+	if _, err := s.pool.Exec(ctx, s.sqlFormatterDDL()); err != nil {
+		s.logger.Warn("Unable to create the SQL text formatter; dashboards will show unformatted SQL",
+			"error", err)
+	}
+}
+
+// sqlFormatterDDL builds a pure function that reformats Oracle SQL for display.
+//
+// It is not a parser. It breaks the statement before major clauses and indents
+// the connectives, which is what makes a GV$SQLSTATS one-liner readable. Two
+// properties matter more than completeness:
+//
+//   - String literals are never touched. The text is split on single quotes and
+//     only the fragments at odd positions, which sit outside literals, are
+//     rewritten. Without this a literal containing the word "and" would be torn
+//     across lines and the displayed statement would no longer be the real one.
+//   - A statement containing a line comment is returned untouched, because
+//     collapsing whitespace would let "--" swallow the code after it.
+//
+// The stored text in oracle_sql_texts is never modified; this only affects how
+// a panel renders it.
+func (s *Sink) sqlFormatterDDL() string {
+	formatter := siblingIdentifier(s.sqlTextsTable, "harry_format_sql").Sanitize()
+	const majorClauses = "with|select|from|where|group by|order by|having|" +
+		"union all|union|minus|intersect|connect by|start with|" +
+		"left join|right join|full join|inner join|cross join|join|" +
+		"values|set|returning|fetch first"
+	const connectives = "and|or|on|when|else"
+	return fmt.Sprintf(`
+create or replace function %s(sql_text text) returns text
+language sql
+immutable
+strict
+parallel safe
+set search_path = pg_catalog, pg_temp
+as $function$
+	select case
+		when strpos(sql_text, '--') > 0 then sql_text
+		else coalesce(btrim(
+			(
+			select string_agg(
+				case when fragment.ord %% 2 = 1 then
+					regexp_replace(
+						regexp_replace(
+							regexp_replace(fragment.part, '[[:space:]]+', ' ', 'g'),
+							'[[:space:]]*\m(%s)\M[[:space:]]*',
+							chr(10) || '\1 ', 'gi'),
+						'[[:space:]]*\m(%s)\M[[:space:]]*',
+						chr(10) || '  \1 ', 'gi')
+				else fragment.part end,
+				'''' order by fragment.ord)
+			from unnest(string_to_array(sql_text, '''')) with ordinality as fragment(part, ord)
+			),
+			chr(9) || chr(10) || chr(13) || ' '
+		), sql_text)
+	end
+$function$;
+`, formatter, majorClauses, connectives)
 }
 
 // grafanaRolePattern is deliberately stricter than PostgreSQL identifier rules.

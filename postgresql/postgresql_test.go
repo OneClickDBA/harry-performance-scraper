@@ -1332,3 +1332,41 @@ func TestGrafanaRolePatternRejectsUnsafeNames(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLFormatterDDL(t *testing.T) {
+	sink := &Sink{sqlTextsTable: pgx.Identifier{"monitoring", "oracle_sql_texts"}}
+	ddl := sink.sqlFormatterDDL()
+
+	for _, expected := range []string{
+		`create or replace function "monitoring"."harry_format_sql"(sql_text text) returns text`,
+		"immutable",
+		"strict",
+		// Pure presentation helper: it reads no table, so it must not be a
+		// definer function, and its search_path is pinned like the HARM ones.
+		"set search_path = pg_catalog, pg_temp",
+		// Literals are protected by splitting on quotes and rewriting only the
+		// fragments that sit outside them.
+		"string_to_array(sql_text, '''')",
+		"fragment.ord % 2 = 1",
+		// A line comment would swallow code once whitespace is collapsed.
+		"when strpos(sql_text, '--') > 0 then sql_text",
+		// btrim defaults to spaces only, so newlines must be named explicitly.
+		"chr(9) || chr(10) || chr(13) || ' '",
+	} {
+		if !strings.Contains(ddl, expected) {
+			t.Fatalf("formatter DDL does not contain %q", expected)
+		}
+	}
+	if strings.Contains(ddl, "security definer") {
+		t.Fatal("the SQL formatter reads nothing and must not be a definer function")
+	}
+	// A lost backreference silently turns the formatter into a keyword deleter.
+	if strings.Count(ddl, `\1`) != 2 {
+		t.Fatalf("expected two regexp backreferences, found %d", strings.Count(ddl, `\1`))
+	}
+	for _, r := range ddl {
+		if r < 32 && r != '\n' && r != '\t' {
+			t.Fatalf("formatter DDL contains control character %q", r)
+		}
+	}
+}
