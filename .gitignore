@@ -23,3 +23,6 @@ minikube_tests.sh
 db-sample-schemas-23.3/
 prepare_dev_tar.sh
 create_dev_release.sh
+
+# Macaron security scan artefacts (generated)
+security_reports/
