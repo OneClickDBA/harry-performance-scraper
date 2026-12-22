@@ -249,7 +249,7 @@ func TestHARMIncidentLifecyclePostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -397,7 +397,7 @@ func TestOperationalAnalyticsColumnsPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -610,7 +610,7 @@ func TestRepositoryIngestPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -665,7 +665,7 @@ func TestSQLCursorMetadataPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -998,7 +998,7 @@ func TestHARMProblemKeySeparatesIncidentsPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -1080,7 +1080,7 @@ func TestHARMShortAndLongORACodesStaySeparatePostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -1178,7 +1178,7 @@ func TestHARMCascadeOpensOneIncidentPerFaultPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -1367,6 +1367,105 @@ func TestSQLFormatterDDL(t *testing.T) {
 	for _, r := range ddl {
 		if r < 32 && r != '\n' && r != '\t' {
 			t.Fatalf("formatter DDL contains control character %q", r)
+		}
+	}
+}
+
+func TestResolvedIncidentRetentionIsDisabledByDefault(t *testing.T) {
+	sink := &Sink{}
+	deleted, err := sink.deleteExpiredResolvedIncidents(context.Background())
+	if err != nil {
+		t.Fatalf("disabled retention must be a no-op, got %v", err)
+	}
+	if deleted != 0 {
+		t.Fatalf("disabled retention deleted %d incidents", deleted)
+	}
+}
+
+func TestResolvedIncidentRetentionPostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		collector.PostgreSQLConfig{URL: url}, 90*24*time.Hour)
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_RETENTION_INTEGRATION_TEST"
+	cleanup := func() {
+		for _, query := range []string{
+			"delete from " + sink.harmIncidentEventsTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+		} {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM retention data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	insert := fmt.Sprintf(`insert into %s (
+		source_database, inst_id, ora_code, first_seen_at, last_seen_at,
+		occurrence_count, latest_message, state, resolved_at
+	) values ($1, 1, $2, $3, $3, 1, 'text', $4, $5) returning incident_id`,
+		sink.harmIncidentsTable.Sanitize())
+	old := time.Now().UTC().Add(-200 * 24 * time.Hour)
+	recent := time.Now().UTC().Add(-24 * time.Hour)
+
+	add := func(oraCode, state string, resolvedAt any) int64 {
+		t.Helper()
+		var id int64
+		if err := sink.pool.QueryRow(ctx, insert, database, oraCode, old, state, resolvedAt).Scan(&id); err != nil {
+			t.Fatalf("seed incident %s: %v", oraCode, err)
+		}
+		return id
+	}
+	expired := add("ORA-00600", "RESOLVED", old)
+	withEvidence := add("ORA-01652", "RESOLVED", old)
+	recentlyResolved := add("ORA-07445", "RESOLVED", recent)
+	stillOpen := add("ORA-00060", "OPEN", nil)
+
+	// Evidence still pointing at an incident must protect it from deletion,
+	// otherwise the dashboards would join to a row that no longer exists.
+	if _, err := sink.pool.Exec(ctx, fmt.Sprintf(
+		"insert into %s (event_time, event_id, incident_id, ora_code) values ($1, $2, $3, $4)",
+		sink.harmIncidentEventsTable.Sanitize()), old, "retention-evidence", withEvidence, "ORA-01652"); err != nil {
+		t.Fatalf("seed incident evidence link: %v", err)
+	}
+
+	deleted, err := sink.deleteExpiredResolvedIncidents(ctx)
+	if err != nil {
+		t.Fatalf("delete expired resolved incidents: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted %d incidents, want exactly the one whose evidence had expired", deleted)
+	}
+
+	for _, test := range []struct {
+		id      int64
+		present bool
+		reason  string
+	}{
+		{expired, false, "resolved beyond retention with no surviving evidence"},
+		{withEvidence, true, "evidence still references it"},
+		{recentlyResolved, true, "resolved within the retention window"},
+		{stillOpen, true, "never resolved"},
+	} {
+		var exists bool
+		if err := sink.pool.QueryRow(ctx, fmt.Sprintf(
+			"select exists (select 1 from %s where incident_id = $1)",
+			sink.harmIncidentsTable.Sanitize()), test.id).Scan(&exists); err != nil {
+			t.Fatalf("check incident %d: %v", test.id, err)
+		}
+		if exists != test.present {
+			t.Fatalf("incident %d present = %t, want %t (%s)", test.id, exists, test.present, test.reason)
 		}
 	}
 }

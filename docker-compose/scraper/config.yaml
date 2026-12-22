@@ -75,6 +75,10 @@ harm:
   queryTimeout: 10s
   initialLookback: 15m
   overlap: 5m
+  ## Optionally delete resolved incidents once their raw evidence has already
+  ## expired. Zero, the default, keeps them forever: an incident records who
+  ## resolved it and when, which is audit evidence in its own right.
+  # resolvedRetention: 2160h
 
 performance:
   activity:

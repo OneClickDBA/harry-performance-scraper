@@ -221,6 +221,21 @@ type HARMConfig struct {
 	QueryTimeout    *time.Duration `yaml:"queryTimeout"`
 	InitialLookback *time.Duration `yaml:"initialLookback"`
 	Overlap         *time.Duration `yaml:"overlap"`
+	// ResolvedRetention optionally deletes resolved incidents once their raw
+	// evidence has already expired. Zero, the default, keeps them forever:
+	// an incident carries who resolved it and when, which is audit evidence in
+	// its own right, and the rows are small enough that growth is not a
+	// practical concern.
+	ResolvedRetention *time.Duration `yaml:"resolvedRetention"`
+}
+
+// GetResolvedRetention returns how long a resolved incident is kept after it
+// was resolved. Zero disables deletion entirely.
+func (c HARMConfig) GetResolvedRetention() time.Duration {
+	if c.ResolvedRetention == nil {
+		return 0
+	}
+	return *c.ResolvedRetention
 }
 
 func (c HARMConfig) GetEnabled() bool {
@@ -697,6 +712,9 @@ func (m *MetricsConfiguration) validateHARMConfig() error {
 	}
 	if m.HARM.GetOverlap() < 0 {
 		return fmt.Errorf("harm.overlap must not be negative")
+	}
+	if m.HARM.GetResolvedRetention() < 0 {
+		return fmt.Errorf("harm.resolvedRetention must not be negative")
 	}
 	return nil
 }

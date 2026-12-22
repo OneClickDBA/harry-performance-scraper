@@ -213,7 +213,8 @@ func run(restartRequested *atomic.Bool) int {
 		"interval", m.HARM.GetInterval(),
 		"query_timeout", m.HARM.GetQueryTimeout(),
 		"initial_lookback", m.HARM.GetInitialLookback(),
-		"overlap", m.HARM.GetOverlap())
+		"overlap", m.HARM.GetOverlap(),
+		"resolved_retention", m.HARM.GetResolvedRetention())
 	if m.Performance.Activity.GetSource() == "ash" {
 		logger.Warn("Oracle ASH collection is enabled; the operator is responsible for verifying Oracle Diagnostics Pack licensing")
 	}
@@ -300,7 +301,7 @@ func run(restartRequested *atomic.Bool) int {
 		go func() { monitorErr <- elector.Monitor(workCtx) }()
 	}
 	scraper := collector.NewScraper(logger, m)
-	sink, err := postgresql.New(workCtx, logger, m.Output.PostgreSQL)
+	sink, err := postgresql.New(workCtx, logger, m.Output.PostgreSQL, m.HARM.GetResolvedRetention())
 	if err != nil {
 		logger.Error("unable to initialize PostgreSQL output", "error", err)
 		shutdownServer()

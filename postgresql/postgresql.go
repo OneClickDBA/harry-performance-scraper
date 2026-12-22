@@ -24,6 +24,7 @@ type Sink struct {
 	pool                      *pgxpool.Pool
 	logger                    *slog.Logger
 	retention                 time.Duration
+	harmResolvedRetention     time.Duration
 	samplesTable              pgx.Identifier
 	sqlSamplesTable           pgx.Identifier
 	sqlTextsTable             pgx.Identifier
@@ -76,7 +77,15 @@ const maxPendingRuntimeSamples = 10000
 const sqlCursorMetadataDeleteBatchSize = 2000
 const sqlCursorMetadataDeleteMaxBatches = 5
 
-func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfig) (*Sink, error) {
+// New opens the repository. harmResolvedRetention is passed separately
+// because it belongs to the HARM collector's configuration rather than to the
+// output section, and zero disables resolved-incident deletion.
+func New(
+	ctx context.Context,
+	logger *slog.Logger,
+	cfg collector.PostgreSQLConfig,
+	harmResolvedRetention time.Duration,
+) (*Sink, error) {
 	if strings.TrimSpace(cfg.URL) == "" {
 		return nil, errors.New("output.postgresql.url is required")
 	}
@@ -99,6 +108,7 @@ func New(ctx context.Context, logger *slog.Logger, cfg collector.PostgreSQLConfi
 		pool:                      pool,
 		logger:                    logger,
 		retention:                 cfg.GetRetention(),
+		harmResolvedRetention:     harmResolvedRetention,
 		samplesTable:              identifier(cfg.SamplesTable, "oracle_metric_samples"),
 		sqlSamplesTable:           sqlSamplesTable,
 		sqlTextsTable:             siblingIdentifier(sqlSamplesTable, "oracle_sql_texts"),
@@ -3539,8 +3549,18 @@ func (s *Sink) cleanupRetention(ctx context.Context) {
 		s.logger.Warn("Unable to clean PostgreSQL SQL cursor metadata", "error", err, "retention", s.retention.String())
 		return
 	}
+	deletedIncidents, err := s.deleteExpiredResolvedIncidents(ctx)
+	if err != nil {
+		s.logger.Warn("Unable to clean resolved HARM incidents", "error", err,
+			"resolved_retention", s.harmResolvedRetention.String())
+		return
+	}
 	if dropped > 0 {
 		s.logger.Info("Cleaned PostgreSQL sample partitions", "partitions_dropped", dropped, "retention", s.retention.String())
+	}
+	if deletedIncidents > 0 {
+		s.logger.Info("Cleaned resolved HARM incidents", "incidents_deleted", deletedIncidents,
+			"resolved_retention", s.harmResolvedRetention.String())
 	}
 	if deletedLatestStatuses > 0 {
 		s.logger.Info("Cleaned PostgreSQL latest scrape statuses", "statuses_deleted", deletedLatestStatuses, "retention", s.retention.String())
@@ -3557,6 +3577,57 @@ func (s *Sink) cleanupRetention(ctx context.Context) {
 	if deletedSQLCursorMetadata > 0 {
 		s.logger.Info("Cleaned PostgreSQL SQL cursor metadata", "sql_cursor_metadata_deleted", deletedSQLCursorMetadata, "retention", s.retention.String())
 	}
+}
+
+// deleteExpiredResolvedIncidents removes resolved incidents whose raw evidence
+// has already expired.
+//
+// Two conditions must both hold, and the second is what makes this safe. An
+// incident is only deleted once no row in harm_incident_events still points at
+// it, which happens when the daily partitions holding that evidence are
+// dropped. Deleting an incident that evidence still references would leave the
+// dashboards joining to nothing, and no amount of retention tuning could
+// produce that state.
+//
+// History rows are removed first because they carry a foreign key to the
+// incident. That is done explicitly rather than with ON DELETE CASCADE so the
+// order is visible here instead of hidden in the schema.
+func (s *Sink) deleteExpiredResolvedIncidents(ctx context.Context) (int64, error) {
+	if s.harmResolvedRetention <= 0 {
+		return 0, nil
+	}
+	cutoff := time.Now().UTC().Add(-s.harmResolvedRetention)
+	incidents := s.harmIncidentsTable.Sanitize()
+	links := s.harmIncidentEventsTable.Sanitize()
+
+	expired := fmt.Sprintf(`select incident_id from %s i
+where i.state = 'RESOLVED'
+	and i.resolved_at is not null
+	and i.resolved_at < $1
+	and not exists (select 1 from %s l where l.incident_id = i.incident_id)`,
+		incidents, links)
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin resolved HARM incident cleanup: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	deleteHistory := fmt.Sprintf("delete from %s where incident_id in (%s)",
+		s.harmHistoryTable.Sanitize(), expired)
+	if _, err := tx.Exec(ctx, deleteHistory, cutoff); err != nil {
+		return 0, fmt.Errorf("delete history of resolved HARM incidents: %w", err)
+	}
+	deleteIncidents := fmt.Sprintf("delete from %s where incident_id in (%s)", incidents, expired)
+	result, err := tx.Exec(ctx, deleteIncidents, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("delete resolved HARM incidents older than %s: %w",
+			cutoff.Format(time.RFC3339), err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit resolved HARM incident cleanup: %w", err)
+	}
+	return result.RowsAffected(), nil
 }
 
 func retentionDayCutoff(partitionCutoff time.Time) time.Time {

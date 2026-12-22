@@ -483,12 +483,13 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select e.event_time, e.record_id, coalesce(l.ora_code, e.ora_code) as ora_code, e.message_type, e.message_level, e.problem_key, e.message_text from oracle_diagnostic_alert_events e left join harm_incident_events l on l.event_time = e.event_time and l.event_id = e.event_id and l.incident_id = ${incident_id:sqlstring}::bigint where l.incident_id is not null or e.incident_id = ${incident_id:sqlstring}::bigint order by e.event_time desc limit 1000",
+          "rawSql": "with evidence as ( select e.event_time, e.record_id, coalesce(l.ora_code, e.ora_code) as ora_code, e.message_type, e.message_level, e.problem_key, e.message_text from oracle_diagnostic_alert_events e left join harm_incident_events l on l.event_time = e.event_time and l.event_id = e.event_id and l.incident_id = ${incident_id:sqlstring}::bigint where l.incident_id is not null or e.incident_id = ${incident_id:sqlstring}::bigint order by e.event_time desc limit 1000) select event_time, record_id, ora_code, message_type, message_level, problem_key, message_text from evidence union all select i.last_seen_at, null::bigint, i.ora_code, null::bigint, null::bigint, i.problem_key, 'Raw evidence for this incident is no longer retained. ' || i.occurrence_count || ' occurrence(s) were recorded between ' || to_char(i.first_seen_at, 'YYYY-MM-DD HH24:MI:SS TZ') || ' and ' || to_char(i.last_seen_at, 'YYYY-MM-DD HH24:MI:SS TZ') || '. Last recorded message: ' || i.latest_message from harm_incidents i where i.incident_id = ${incident_id:sqlstring}::bigint and not exists (select 1 from evidence) order by 1 desc",
           "refId": "A"
         }
       ],
       "title": "Immutable Diagnostic Evidence",
-      "type": "table"
+      "type": "table",
+      "description": "Immutable Oracle evidence linked to this incident. Raw events expire under the repository retention policy while the incident itself does not, so an incident older than retention shows a summary row built from the counters the incident kept instead of an empty panel."
     }
   ],
   "refresh": false,
