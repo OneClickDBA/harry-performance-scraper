@@ -241,6 +241,51 @@ type DatabaseConnectionStateSample struct {
 	ScraperInstance          string
 }
 
+// DiagnosticAlertEvent is immutable evidence collected from V$DIAG_ALERT_EXT.
+type DiagnosticAlertEvent struct {
+	EventID       string
+	EventTime     time.Time
+	CollectedAt   time.Time
+	Database      string
+	InstID        int64
+	ConID         *int64
+	ContainerName *string
+	RecordID      int64
+	ORACode       string
+	MessageType   *int64
+	MessageLevel  *int64
+	MessageID     *string
+	ProblemKey    *string
+	// ORACode and FaultSignature describe the primary fault, which is the first
+	// one in the message. They are kept so that one event row still names an
+	// error, and so existing queries over this table keep working.
+	// FaultSignature is derived by Harry, not reported by Oracle: it separates
+	// two faults that share an ORA code when Oracle leaves PROBLEM_KEY null.
+	FaultSignature *string
+	// Faults holds every distinct fault found in the message. One alert-log
+	// entry routinely reports a cascade, for example an ORA-00604 wrapper
+	// around the ORA-01653 that actually caused it, and each of those is a
+	// separate incident an operator has to see.
+	Faults      []DiagnosticFault
+	MessageText string
+}
+
+// DiagnosticFault is one Oracle error reported inside a diagnostic message,
+// paired with the arguments that belong to that error rather than to another
+// error in the same message.
+type DiagnosticFault struct {
+	ORACode        string
+	FaultSignature string
+}
+
+// DiagnosticCheckpoint advances only in the same PostgreSQL transaction that
+// persists the corresponding diagnostic events and incidents.
+type DiagnosticCheckpoint struct {
+	Database       string
+	ScannedThrough time.Time
+	UpdatedAt      time.Time
+}
+
 type OperationalSamples struct {
 	DatabaseStatus        []DatabaseStatusSample
 	Instances             []InstanceSample
@@ -432,12 +477,14 @@ type SampleBatch struct {
 	ScrapeStatuses           []ScrapeStatusSample
 	ConnectionStates         []DatabaseConnectionStateSample
 	ConnectionStatesComplete bool
+	DiagnosticEvents         []DiagnosticAlertEvent
+	DiagnosticCheckpoints    []DiagnosticCheckpoint
 	Runtime                  *RuntimeSample
 }
 
 func (b SampleBatch) Count() int {
 	return len(b.AdditionalMetrics) + b.Performance.Count() + b.Operational.Count() +
-		len(b.ScrapeStatuses) + len(b.ConnectionStates)
+		len(b.ScrapeStatuses) + len(b.ConnectionStates) + len(b.DiagnosticEvents)
 }
 
 func (p PerformanceSamples) Count() int {
@@ -448,4 +495,12 @@ func (p PerformanceSamples) Count() int {
 type SampleSink interface {
 	WriteSamples(ctx context.Context, batch SampleBatch, summary ScrapeSummary) error
 	Close()
+}
+
+// DiagnosticEventSink adds the durable checkpoint read needed by the
+// independent HARM collector. Keeping it separate avoids coupling normal
+// collector test sinks and deployments to HARM.
+type DiagnosticEventSink interface {
+	SampleSink
+	DiagnosticCheckpoint(ctx context.Context, database string) (time.Time, bool, error)
 }

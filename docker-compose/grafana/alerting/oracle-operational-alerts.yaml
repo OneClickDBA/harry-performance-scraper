@@ -1335,3 +1335,91 @@ groups:
           severity: critical
           service: harry-performance-scraper
         isPaused: false
+
+  - orgId: 1
+    name: HARM persistent Oracle diagnostic incidents
+    folder: HARM - Harry Alert Resolution Manager
+    interval: 1m
+    rules:
+      - uid: harm_unresolved_oracle_incidents
+        title: HARM unresolved Oracle diagnostic incident
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: PostgreSQL
+            model:
+              datasource:
+                type: postgres
+                uid: PostgreSQL
+              editorMode: code
+              format: time_series
+              intervalMs: 60000
+              maxDataPoints: 1000
+              rawQuery: true
+              rawSql: |
+                select
+                  now() as "time",
+                  incident_id::text as incident_id,
+                  source_database,
+                  inst_id::text as inst_id,
+                  coalesce(con_id, -1)::text as con_id,
+                  ora_code,
+                  1.0::double precision as value
+                from harm_incidents
+                where state in ('OPEN', 'ACKNOWLEDGED')
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 60000
+              maxDataPoints: 1000
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: "$B > 0"
+              intervalMs: 60000
+              maxDataPoints: 1000
+              refId: C
+              type: math
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          __dashboardUid__: harm-oracle-incidents
+          __panelId__: "5"
+          summary: >-
+            {{ $labels.ora_code }} on {{ $labels.source_database }} requires
+            human resolution (HARM incident {{ $labels.incident_id }})
+          description: >-
+            Investigate the immutable diagnostic evidence in the HARM dashboard.
+            This alert remains active for OPEN and ACKNOWLEDGED incidents and
+            returns to Normal only after an operator resolves the incident.
+        labels:
+          severity: critical
+          service: harry-performance-scraper
+        isPaused: false

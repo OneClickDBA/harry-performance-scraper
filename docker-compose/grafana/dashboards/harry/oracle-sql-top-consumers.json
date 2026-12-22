@@ -1270,13 +1270,13 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select\n  last_text_seen_at as \"time\",\n  sql_fulltext as \"line\"\nfrom oracle_sql_texts\nwhere source_database = ${source_database:sqlstring}\n  and sql_id = nullif(${sql_id:sqlstring}, '');",
+          "rawSql": "select\n  last_text_seen_at as \"time\",\n  harry_format_sql(sql_fulltext) as \"line\"\nfrom oracle_sql_texts\nwhere source_database = ${source_database:sqlstring}\n  and sql_id = nullif(${sql_id:sqlstring}, '');",
           "refId": "A"
         }
       ],
       "title": "Selected SQL Full Text",
       "type": "logs",
-      "description": "Complete Oracle SQL text for the SQL_ID selected in the dashboard variable."
+      "description": "Complete Oracle SQL text for the SQL_ID selected in the dashboard variable, reformatted for reading. Formatting is presentation only: string literals are left untouched and a statement containing a line comment is shown exactly as Oracle stored it. The unmodified text is always in oracle_sql_texts.sql_fulltext."
     },
     {
       "datasource": {

@@ -17,6 +17,8 @@ DOCKER_COMPOSE=(
     '.env'
     '-f'
     'docker-compose/compose.yaml'
+    '-f'
+    'docker-compose/compose.harm.yaml'
 )
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}" || exit 1

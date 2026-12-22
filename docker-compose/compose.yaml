@@ -10,8 +10,11 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-harry_monitoring}
       - POSTGRES_USER=${POSTGRES_USER:-harry_monitoring}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-harry_monitoring}
+      - GRAFANA_DB_USER=${GRAFANA_DB_USER:-harry_grafana}
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-harry_grafana}
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ./postgres:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test:
         [
@@ -31,12 +34,14 @@ services:
     restart: unless-stopped
     environment:
       - POSTGRES_DB=${POSTGRES_DB:-harry_monitoring}
-      - POSTGRES_USER=${POSTGRES_USER:-harry_monitoring}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-harry_monitoring}
+      # Grafana uses the least-privilege role provisioned by
+      # postgres/10-harry-grafana-role.sh, never the Harry schema owner.
+      - GRAFANA_DB_USER=${GRAFANA_DB_USER:-harry_grafana}
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-harry_grafana}
     volumes:
       - ./grafana/datasources:/etc/grafana/provisioning/datasources
       - ./grafana/alerting:/etc/grafana/provisioning/alerting
-      - ./grafana/dashboard.yaml:/etc/grafana/provisioning/dashboards/main.yaml
+      - ./grafana/provisioning/dashboards/harry-performance-scraper.yaml:/etc/grafana/provisioning/dashboards/harry-performance-scraper.yaml:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards
 
   free26ai:

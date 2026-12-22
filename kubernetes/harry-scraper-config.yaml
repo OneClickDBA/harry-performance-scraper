@@ -63,6 +63,12 @@ performance:
     source: session
     interval: 2s
     queryTimeout: 2s
+  sessions:
+    # Full GV$SESSION census, including idle sessions. Waiting sessions
+    # are sampled by performance.activity; this records connection
+    # demographics, so it does not need the scrape interval.
+    enabled: true
+    interval: 2m
   sqlPlans:
     # Collect SQL text and cached plans for top elapsed-time interval consumers.
     enabled: true
@@ -79,13 +85,11 @@ highAvailability:
 output:
   postgresql:
     url: ${POSTGRES_URL}
+    ## Least-privilege role used by the Grafana datasource. When set, Harry
+    ## reapplies its grants on every migration: SELECT on the repository and
+    ## EXECUTE on the two HARM action functions, which revoke EXECUTE from
+    ## PUBLIC and would otherwise be callable by nobody. The role must already
+    ## exist; Harry refuses to start if it does not.
+    grafanaRole: harry_grafana
     autoMigrate: true
     retention: 720h
-
-log:
-  # Path of log file
-  destination: /opt/alert.log
-  # Interval of log updates
-  interval: 15s
-  ## Set disable to 1 to disable logging
-  # disable: 0

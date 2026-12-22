@@ -5,9 +5,11 @@ package postgresql
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,59 @@ import (
 	"github.com/OneClickDBA/harry-performance-scraper/collector"
 	"github.com/jackc/pgx/v5"
 )
+
+func TestSampleWriteLogArgsOmitsZeroCounts(t *testing.T) {
+	tests := []struct {
+		name    string
+		batch   collector.SampleBatch
+		summary collector.ScrapeSummary
+		want    []any
+	}{
+		{
+			name:    "empty write",
+			summary: collector.ScrapeSummary{DurationSeconds: 0.01},
+			want:    []any{"collection_duration", 0.01},
+		},
+		{
+			name: "scheduled batch with nonzero counts and errors",
+			batch: collector.SampleBatch{
+				Performance:      collector.PerformanceSamples{SQL: []collector.SQLSample{{}}},
+				ScrapeStatuses:   []collector.ScrapeStatusSample{{}, {}},
+				DiagnosticEvents: []collector.DiagnosticAlertEvent{{}},
+				Runtime:          &collector.RuntimeSample{Scheduler: "scheduled"},
+			},
+			summary: collector.ScrapeSummary{TotalErrors: 1, DurationSeconds: 0.25},
+			want: []any{
+				"scheduler", "scheduled",
+				"sql_samples", 1,
+				"scrape_statuses", 2,
+				"diagnostic_events", 1,
+				"errors", 1,
+				"collection_duration", 0.25,
+			},
+		},
+		{
+			name: "single collector database write",
+			batch: collector.SampleBatch{
+				ScrapeStatuses: []collector.ScrapeStatusSample{{Collector: "harm.alert_log", Database: "first_26ai"}},
+			},
+			summary: collector.ScrapeSummary{DurationSeconds: 0.02},
+			want: []any{
+				"collector", "harm.alert_log",
+				"database", "first_26ai",
+				"scrape_statuses", 1,
+				"collection_duration", 0.02,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sampleWriteLogArgs(tt.batch, tt.summary); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("sampleWriteLogArgs() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestOperationalSchemaDDLFormatsAllIdentifiers(t *testing.T) {
 	sqlSamples := pgx.Identifier{"monitoring", "oracle_sql_samples"}
@@ -145,6 +200,182 @@ func TestConnectionStateSchemaDDL(t *testing.T) {
 	}
 }
 
+func TestHARMSchemaDDL(t *testing.T) {
+	sqlSamples := pgx.Identifier{"monitoring", "oracle_sql_samples"}
+	sink := &Sink{
+		diagnosticEventsTable:     siblingIdentifier(sqlSamples, "oracle_diagnostic_alert_events"),
+		diagnosticCheckpointTable: siblingIdentifier(sqlSamples, "oracle_diagnostic_alert_checkpoints"),
+		harmIncidentsTable:        siblingIdentifier(sqlSamples, "harm_incidents"),
+		harmIncidentEventsTable:   siblingIdentifier(sqlSamples, "harm_incident_events"),
+		harmHistoryTable:          siblingIdentifier(sqlSamples, "harm_incident_history"),
+	}
+	ddl := sink.harmSchemaDDL()
+	for _, expected := range []string{
+		`create table if not exists "monitoring"."oracle_diagnostic_alert_events"`,
+		"partition by range (event_time)",
+		`create table if not exists "monitoring"."harm_incidents"`,
+		`create table if not exists "monitoring"."harm_incident_history"`,
+		`create table if not exists "monitoring"."oracle_diagnostic_alert_checkpoints"`,
+		"security definer",
+		"set search_path = pg_catalog, pg_temp",
+		`revoke all on function "monitoring"."harm_resolve_incident"`,
+		// problem_key and the derived fault signature are part of active
+		// incident identity, so unrelated ORA-00600 failures on one instance
+		// stay separate incidents.
+		"create unique index if not exists harm_incidents_active_identity_idx",
+		"coalesce(problem_key, '')",
+		"coalesce(fault_signature, '')",
+		// Superseded indexes share no name with the replacement, so each old
+		// definition must be dropped explicitly on existing deployments.
+		`drop index if exists "monitoring"."harm_incidents_one_unresolved_key_idx"`,
+		`drop index if exists "monitoring"."harm_incidents_unresolved_identity_idx"`,
+		// Existing tables are not altered by "create table if not exists".
+		`alter table "monitoring"."harm_incidents" add column if not exists fault_signature text`,
+		`alter table "monitoring"."oracle_diagnostic_alert_events" add column if not exists fault_signature text`,
+		// One alert-log entry can be evidence for several incidents.
+		`create table if not exists "monitoring"."harm_incident_events"`,
+		"primary key (event_time, event_id, incident_id)",
+		"create index if not exists harm_incident_events_incident_idx",
+	} {
+		if !strings.Contains(ddl, expected) {
+			t.Fatalf("HARM DDL does not contain %q", expected)
+		}
+	}
+}
+
+func TestHARMIncidentLifecyclePostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_LIFECYCLE_INTEGRATION_TEST"
+	cleanup := func() {
+		queries := []string{
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.diagnosticCheckpointTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.scrapeStatusTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.latestScrapeStatusTable.Sanitize() + " where source_database = $1",
+		}
+		for _, query := range queries {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM integration data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	event := collector.DiagnosticAlertEvent{
+		EventID: "harm-event-1", EventTime: base, CollectedAt: base.Add(time.Minute),
+		Database: database, InstID: 1, RecordID: 100, ORACode: "ORA-00600",
+		MessageText: "ORA-00600: integration test",
+		Faults:      []collector.DiagnosticFault{{ORACode: "ORA-00600"}},
+	}
+	checkpoint := collector.DiagnosticCheckpoint{
+		Database: database, ScannedThrough: base.Add(time.Minute), UpdatedAt: base.Add(time.Minute),
+	}
+	write := func(events ...collector.DiagnosticAlertEvent) {
+		t.Helper()
+		if err := sink.WriteSamples(ctx, collector.SampleBatch{
+			DiagnosticEvents: events, DiagnosticCheckpoints: []collector.DiagnosticCheckpoint{checkpoint},
+		}, collector.ScrapeSummary{}); err != nil {
+			t.Fatalf("write HARM integration samples: %v", err)
+		}
+	}
+	write(event)
+	write(event) // overlapping collection must not increase the occurrence count.
+
+	var incidentID, occurrences int64
+	var state string
+	if err := sink.pool.QueryRow(ctx, "select incident_id, occurrence_count, state from "+sink.harmIncidentsTable.Sanitize()+" where source_database = $1", database).Scan(&incidentID, &occurrences, &state); err != nil {
+		t.Fatalf("read initial HARM incident: %v", err)
+	}
+	if occurrences != 1 || state != "OPEN" {
+		t.Fatalf("unexpected initial incident: occurrences=%d state=%s", occurrences, state)
+	}
+
+	acknowledge := siblingIdentifier(sink.harmIncidentsTable, "harm_acknowledge_incident").Sanitize()
+	resolve := siblingIdentifier(sink.harmIncidentsTable, "harm_resolve_incident").Sanitize()
+	var outcome string
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+acknowledge+"($1, $2, $3, $4)", incidentID, 7, "operator", "VIEW").Scan(&outcome); err != nil {
+		t.Fatalf("run non-confirming acknowledge: %v", err)
+	}
+	if outcome != "CONFIRMATION_REQUIRED" {
+		t.Fatalf("non-confirming acknowledge outcome = %q", outcome)
+	}
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+acknowledge+"($1, $2, $3, $4)", incidentID, 7, "operator", "ACKNOWLEDGE").Scan(&outcome); err != nil {
+		t.Fatalf("acknowledge incident: %v", err)
+	}
+	if outcome != "ACKNOWLEDGED" {
+		t.Fatalf("acknowledge outcome = %q", outcome)
+	}
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+resolve+"($1, $2, $3, $4)", incidentID, 7, "operator", "RESOLVE").Scan(&outcome); err != nil {
+		t.Fatalf("resolve incident: %v", err)
+	}
+	if outcome != "RESOLVED" {
+		t.Fatalf("resolve outcome = %q", outcome)
+	}
+	if err := sink.pool.QueryRow(ctx, "select outcome from "+resolve+"($1, $2, $3, $4)", incidentID, 7, "operator", "RESOLVE").Scan(&outcome); err != nil {
+		t.Fatalf("repeat resolve incident: %v", err)
+	}
+	if outcome != "ALREADY_RESOLVED" {
+		t.Fatalf("repeat resolve outcome = %q", outcome)
+	}
+
+	late := event
+	late.EventID = "harm-event-late"
+	late.RecordID = 101
+	late.EventTime = base.Add(10 * time.Second)
+	late.MessageText = "ORA-00600: delayed integration evidence"
+	write(late)
+
+	var resolvedAt time.Time
+	if err := sink.pool.QueryRow(ctx, "select occurrence_count, resolved_at from "+sink.harmIncidentsTable.Sanitize()+" where incident_id = $1", incidentID).Scan(&occurrences, &resolvedAt); err != nil {
+		t.Fatalf("read resolved incident after delayed event: %v", err)
+	}
+	if occurrences != 2 {
+		t.Fatalf("delayed occurrence count = %d, want 2", occurrences)
+	}
+
+	newEvent := event
+	newEvent.EventID = "harm-event-after-resolution"
+	newEvent.RecordID = 102
+	newEvent.EventTime = resolvedAt.Add(time.Second)
+	newEvent.CollectedAt = newEvent.EventTime.Add(time.Second)
+	newEvent.MessageText = "ORA-00600: new incident after resolution"
+	write(newEvent)
+
+	var incidentCount, openCount, historyCount int
+	if err := sink.pool.QueryRow(ctx, "select count(*), count(*) filter (where state = 'OPEN') from "+sink.harmIncidentsTable.Sanitize()+" where source_database = $1", database).Scan(&incidentCount, &openCount); err != nil {
+		t.Fatalf("count HARM incidents: %v", err)
+	}
+	if err := sink.pool.QueryRow(ctx, "select count(*) from "+sink.harmHistoryTable.Sanitize()+" where incident_id = $1", incidentID).Scan(&historyCount); err != nil {
+		t.Fatalf("count HARM transitions: %v", err)
+	}
+	if incidentCount != 2 || openCount != 1 || historyCount != 3 {
+		t.Fatalf("unexpected lifecycle totals: incidents=%d open=%d first_history=%d", incidentCount, openCount, historyCount)
+	}
+
+	var publicCanExecute bool
+	functionSignature := siblingIdentifier(sink.harmIncidentsTable, "harm_resolve_incident").Sanitize() + "(bigint,bigint,text,text)"
+	if err := sink.pool.QueryRow(ctx, "select has_function_privilege('public', $1, 'EXECUTE')", functionSignature).Scan(&publicCanExecute); err != nil {
+		t.Fatalf("check PUBLIC HARM function privilege: %v", err)
+	}
+	if publicCanExecute {
+		t.Fatal("PUBLIC unexpectedly has EXECUTE on HARM resolution function")
+	}
+}
+
 func TestRuntimeQueuePreservesOrderAndIsDrained(t *testing.T) {
 	sink := &Sink{}
 	first := collector.RuntimeSample{Scheduler: "activity"}
@@ -166,7 +397,7 @@ func TestOperationalAnalyticsColumnsPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -379,7 +610,7 @@ func TestRepositoryIngestPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -434,7 +665,7 @@ func TestSQLCursorMetadataPostgreSQL(t *testing.T) {
 		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
 	}
 	ctx := context.Background()
-	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url})
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
 	if err != nil {
 		t.Fatalf("create PostgreSQL sink: %v", err)
 	}
@@ -754,5 +985,503 @@ func TestCollectSQLPlanReferences(t *testing.T) {
 	key := sqlPlanReferenceKey{database: "DB1", instID: 1, sqlID: "sql1", childNumber: child, planHashValue: planHash}
 	if got := references[key]; !got.Equal(last) {
 		t.Fatalf("latest plan reference = %s, want %s", got, last)
+	}
+}
+
+// TestHARMProblemKeySeparatesIncidentsPostgreSQL covers the identity change:
+// two ORA-00600 failures with different problem keys on the same instance are
+// distinct Oracle bugs and must not collapse into one incident, while repeats
+// of the same problem key must still group.
+func TestHARMProblemKeySeparatesIncidentsPostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_PROBLEM_KEY_INTEGRATION_TEST"
+	cleanup := func() {
+		for _, query := range []string{
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.diagnosticCheckpointTable.Sanitize() + " where source_database = $1",
+		} {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM problem key data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	problemKey := func(value string) *string { return &value }
+	event := func(id string, offset time.Duration, key *string) collector.DiagnosticAlertEvent {
+		return collector.DiagnosticAlertEvent{
+			EventID: id, EventTime: base.Add(offset), CollectedAt: base.Add(time.Minute),
+			Database: database, InstID: 1, RecordID: 1, ORACode: "ORA-00600",
+			ProblemKey: key, MessageText: "ORA-00600: " + id,
+			Faults: []collector.DiagnosticFault{{ORACode: "ORA-00600"}},
+		}
+	}
+	if err := sink.WriteSamples(ctx, collector.SampleBatch{
+		DiagnosticEvents: []collector.DiagnosticAlertEvent{
+			event("kdsgrp1-a", 0, problemKey("ORA 600 [kdsgrp1]")),
+			event("kdsgrp1-b", time.Second, problemKey("ORA 600 [kdsgrp1]")),
+			event("ktspgfblk3-a", 2*time.Second, problemKey("ORA 600 [ktspgfblk3]")),
+		},
+	}, collector.ScrapeSummary{}); err != nil {
+		t.Fatalf("write HARM problem key samples: %v", err)
+	}
+
+	rows, err := sink.pool.Query(ctx, "select problem_key, occurrence_count from "+
+		sink.harmIncidentsTable.Sanitize()+" where source_database = $1 and problem_key is not null order by problem_key", database)
+	if err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+	defer rows.Close()
+	occurrences := map[string]int64{}
+	for rows.Next() {
+		var key string
+		var count int64
+		if err := rows.Scan(&key, &count); err != nil {
+			t.Fatalf("scan HARM incident: %v", err)
+		}
+		occurrences[key] = count
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+
+	if len(occurrences) != 2 {
+		t.Fatalf("expected one incident per problem key, got %d: %v", len(occurrences), occurrences)
+	}
+	if got := occurrences["ORA 600 [kdsgrp1]"]; got != 2 {
+		t.Fatalf("repeated problem key must group: occurrence_count = %d, want 2", got)
+	}
+	if got := occurrences["ORA 600 [ktspgfblk3]"]; got != 1 {
+		t.Fatalf("distinct problem key must open its own incident: occurrence_count = %d, want 1", got)
+	}
+}
+
+// TestHARMShortAndLongORACodesStaySeparatePostgreSQL covers the two things
+// Oracle alert logs do that previously collapsed or vanished: it writes the
+// same fault as both ORA-600 and ORA-00600, and it repeats one fault many
+// times while an unrelated one appears in between.
+func TestHARMShortAndLongORACodesStaySeparatePostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_ORA_CODE_INTEGRATION_TEST"
+	cleanup := func() {
+		for _, query := range []string{
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.diagnosticCheckpointTable.Sanitize() + " where source_database = $1",
+		} {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM ORA code data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	signature := func(value string) *string {
+		if value == "" {
+			return nil
+		}
+		return &value
+	}
+	var events []collector.DiagnosticAlertEvent
+	add := func(id, oraCode, faultSignature, message string, offset time.Duration) {
+		events = append(events, collector.DiagnosticAlertEvent{
+			EventID: id, EventTime: base.Add(offset), CollectedAt: base.Add(time.Minute),
+			Database: database, InstID: 1, RecordID: int64(len(events) + 1),
+			ORACode: oraCode, FaultSignature: signature(faultSignature), MessageText: message,
+			Faults: []collector.DiagnosticFault{{ORACode: oraCode, FaultSignature: faultSignature}},
+		})
+	}
+	// A storm of one fault, logged in the short form, with an unrelated fault
+	// interleaved, plus the same fault logged in the canonical five-digit form
+	// and a same-code fault carrying a bracketed tail.
+	for i := 0; i < 5; i++ {
+		add(fmt.Sprintf("short-%d", i), "ORA-600", "", "ORA-600 fuck you", time.Duration(i)*time.Second)
+	}
+	add("unrelated", "ORA-7445", "", "ORA-7445 FUCK YOU MORE", 5*time.Second)
+	add("long", "ORA-00600", "", "ORA-00600 fuck you", 6*time.Second)
+	add("tailed", "ORA-600", "sigsev", "ORA-600 fuck you [sigsev] [stack]", 7*time.Second)
+
+	if err := sink.WriteSamples(ctx, collector.SampleBatch{DiagnosticEvents: events},
+		collector.ScrapeSummary{}); err != nil {
+		t.Fatalf("write HARM ORA code samples: %v", err)
+	}
+
+	rows, err := sink.pool.Query(ctx, "select ora_code, coalesce(fault_signature, ''), occurrence_count from "+
+		sink.harmIncidentsTable.Sanitize()+" where source_database = $1 order by ora_code, 2", database)
+	if err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+	defer rows.Close()
+	type identity struct{ oraCode, faultSignature string }
+	got := map[identity]int64{}
+	for rows.Next() {
+		var key identity
+		var count int64
+		if err := rows.Scan(&key.oraCode, &key.faultSignature, &count); err != nil {
+			t.Fatalf("scan HARM incident: %v", err)
+		}
+		got[key] = count
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+
+	want := map[identity]int64{
+		{"ORA-600", ""}:       5, // the storm groups into one incident
+		{"ORA-7445", ""}:      1, // unrelated fault stays independent
+		{"ORA-00600", ""}:     1, // short and canonical forms are not merged
+		{"ORA-600", "sigsev"}: 1, // the bracketed tail is its own fault
+	}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d incidents, got %d: %v", len(want), len(got), got)
+	}
+	for key, count := range want {
+		if got[key] != count {
+			t.Fatalf("incident %v occurrence_count = %d, want %d (all: %v)", key, got[key], count, got)
+		}
+	}
+}
+
+// TestHARMCascadeOpensOneIncidentPerFaultPostgreSQL covers the many-to-many
+// model: a single alert-log entry that reports a wrapper and its cause must
+// open an incident for each, and the one event row must be evidence for both.
+func TestHARMCascadeOpensOneIncidentPerFaultPostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), collector.PostgreSQLConfig{URL: url}, 0)
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_CASCADE_INTEGRATION_TEST"
+	cleanup := func() {
+		for _, query := range []string{
+			"delete from " + sink.harmIncidentEventsTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.diagnosticCheckpointTable.Sanitize() + " where source_database = $1",
+		} {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM cascade data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	message := "ORA-00604: error occurred at recursive SQL level 1\n" +
+		"ORA-01653: unable to extend table SCOTT.EMP by 128 in tablespace USERS"
+	cascade := func(id string, offset time.Duration) collector.DiagnosticAlertEvent {
+		return collector.DiagnosticAlertEvent{
+			EventID: id, EventTime: base.Add(offset), CollectedAt: base.Add(time.Minute),
+			Database: database, InstID: 1, RecordID: 1, ORACode: "ORA-00604",
+			MessageText: message,
+			Faults: []collector.DiagnosticFault{
+				{ORACode: "ORA-00604"},
+				{ORACode: "ORA-01653"},
+			},
+		}
+	}
+	if err := sink.WriteSamples(ctx, collector.SampleBatch{
+		DiagnosticEvents: []collector.DiagnosticAlertEvent{cascade("cascade-1", 0), cascade("cascade-2", time.Second)},
+	}, collector.ScrapeSummary{}); err != nil {
+		t.Fatalf("write HARM cascade samples: %v", err)
+	}
+
+	rows, err := sink.pool.Query(ctx, "select ora_code, occurrence_count from "+
+		sink.harmIncidentsTable.Sanitize()+" where source_database = $1 order by ora_code", database)
+	if err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+	defer rows.Close()
+	occurrences := map[string]int64{}
+	for rows.Next() {
+		var oraCode string
+		var count int64
+		if err := rows.Scan(&oraCode, &count); err != nil {
+			t.Fatalf("scan HARM incident: %v", err)
+		}
+		occurrences[oraCode] = count
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read HARM incidents: %v", err)
+	}
+	if len(occurrences) != 2 || occurrences["ORA-00604"] != 2 || occurrences["ORA-01653"] != 2 {
+		t.Fatalf("cascade must open one incident per fault, each seen twice: %v", occurrences)
+	}
+
+	// Each event row is evidence for both incidents.
+	var links int64
+	if err := sink.pool.QueryRow(ctx, "select count(*) from "+sink.harmIncidentEventsTable.Sanitize()+
+		" l join "+sink.harmIncidentsTable.Sanitize()+" i on i.incident_id = l.incident_id"+
+		" where i.source_database = $1", database).Scan(&links); err != nil {
+		t.Fatalf("count incident links: %v", err)
+	}
+	if links != 4 {
+		t.Fatalf("expected 4 evidence links for 2 events over 2 incidents, got %d", links)
+	}
+
+	// The legacy column still names the primary incident, so queries written
+	// against it keep working.
+	var primary string
+	if err := sink.pool.QueryRow(ctx, "select i.ora_code from "+sink.diagnosticEventsTable.Sanitize()+
+		" e join "+sink.harmIncidentsTable.Sanitize()+" i on i.incident_id = e.incident_id"+
+		" where e.source_database = $1 and e.event_id = $2", database, "cascade-1").Scan(&primary); err != nil {
+		t.Fatalf("read primary incident: %v", err)
+	}
+	if primary != "ORA-00604" {
+		t.Fatalf("primary incident ora_code = %q, want ORA-00604", primary)
+	}
+}
+
+func TestGrafanaRoleGrantsDDL(t *testing.T) {
+	sqlSamples := pgx.Identifier{"monitoring", "oracle_sql_samples"}
+	sink := &Sink{
+		currentSchema:           "monitoring",
+		ownerRole:               "harry_monitoring",
+		samplesTable:            pgx.Identifier{"monitoring", "oracle_metric_samples"},
+		sqlSamplesTable:         sqlSamples,
+		harmIncidentsTable:      siblingIdentifier(sqlSamples, "harm_incidents"),
+		harmHistoryTable:        siblingIdentifier(sqlSamples, "harm_incident_history"),
+		harmIncidentEventsTable: siblingIdentifier(sqlSamples, "harm_incident_events"),
+	}
+	ddl := sink.grafanaRoleGrantsDDL("harry_grafana")
+
+	for _, expected := range []string{
+		`grant usage on schema "monitoring" to "harry_grafana";`,
+		`grant select on all tables in schema "monitoring" to "harry_grafana";`,
+		`in schema "monitoring" grant select on tables to "harry_grafana";`,
+		// The two action functions are granted by signature. Without this the
+		// datasource can read incidents but cannot acknowledge them, because
+		// the HARM schema revokes EXECUTE from PUBLIC.
+		`grant execute on function "monitoring"."harm_acknowledge_incident"(bigint, bigint, text, text) to "harry_grafana";`,
+		`grant execute on function "monitoring"."harm_resolve_incident"(bigint, bigint, text, text) to "harry_grafana";`,
+	} {
+		if !strings.Contains(ddl, expected) {
+			t.Fatalf("grants do not contain %q\ngot:\n%s", expected, ddl)
+		}
+	}
+
+	// A blanket function grant would hand the datasource anything added later.
+	if strings.Contains(ddl, "grant execute on all functions") {
+		t.Fatal("grants must name the HARM action functions, not every function")
+	}
+	for _, forbidden := range []string{"insert", "update", "delete", "truncate"} {
+		if strings.Contains(ddl, "grant "+forbidden) {
+			t.Fatalf("Grafana role must stay read-only, found %q grant", forbidden)
+		}
+	}
+
+	// Default privileges need an owner to attach to. Without one the direct
+	// grants must still be emitted rather than the whole statement breaking.
+	sink.ownerRole = ""
+	ddl = sink.grafanaRoleGrantsDDL("harry_grafana")
+	if strings.Contains(ddl, "alter default privileges") {
+		t.Fatal("default privileges must be skipped when the owner is unknown")
+	}
+	if !strings.Contains(ddl, `grant execute on function "monitoring"."harm_acknowledge_incident"`) {
+		t.Fatal("function grants must still be emitted when the owner is unknown")
+	}
+}
+
+func TestGrafanaRolePatternRejectsUnsafeNames(t *testing.T) {
+	for _, role := range []string{
+		"", "harry grafana", `harry";drop table x;--`, "harry-grafana", "1role",
+		strings.Repeat("a", 64),
+	} {
+		if grafanaRolePattern.MatchString(role) {
+			t.Fatalf("role %q must be rejected", role)
+		}
+	}
+	for _, role := range []string{"harry_grafana", "grafana", "_g", "g$1"} {
+		if !grafanaRolePattern.MatchString(role) {
+			t.Fatalf("role %q must be accepted", role)
+		}
+	}
+}
+
+func TestSQLFormatterDDL(t *testing.T) {
+	sink := &Sink{sqlTextsTable: pgx.Identifier{"monitoring", "oracle_sql_texts"}}
+	ddl := sink.sqlFormatterDDL()
+
+	for _, expected := range []string{
+		`create or replace function "monitoring"."harry_format_sql"(sql_text text) returns text`,
+		"immutable",
+		"strict",
+		// Pure presentation helper: it reads no table, so it must not be a
+		// definer function, and its search_path is pinned like the HARM ones.
+		"set search_path = pg_catalog, pg_temp",
+		// Literals are protected by splitting on quotes and rewriting only the
+		// fragments that sit outside them.
+		"string_to_array(sql_text, '''')",
+		"fragment.ord % 2 = 1",
+		// A line comment would swallow code once whitespace is collapsed.
+		"when strpos(sql_text, '--') > 0 then sql_text",
+		// btrim defaults to spaces only, so newlines must be named explicitly.
+		"chr(9) || chr(10) || chr(13) || ' '",
+	} {
+		if !strings.Contains(ddl, expected) {
+			t.Fatalf("formatter DDL does not contain %q", expected)
+		}
+	}
+	if strings.Contains(ddl, "security definer") {
+		t.Fatal("the SQL formatter reads nothing and must not be a definer function")
+	}
+	// A lost backreference silently turns the formatter into a keyword deleter.
+	if strings.Count(ddl, `\1`) != 2 {
+		t.Fatalf("expected two regexp backreferences, found %d", strings.Count(ddl, `\1`))
+	}
+	for _, r := range ddl {
+		if r < 32 && r != '\n' && r != '\t' {
+			t.Fatalf("formatter DDL contains control character %q", r)
+		}
+	}
+}
+
+func TestResolvedIncidentRetentionIsDisabledByDefault(t *testing.T) {
+	sink := &Sink{}
+	deleted, err := sink.deleteExpiredResolvedIncidents(context.Background())
+	if err != nil {
+		t.Fatalf("disabled retention must be a no-op, got %v", err)
+	}
+	if deleted != 0 {
+		t.Fatalf("disabled retention deleted %d incidents", deleted)
+	}
+}
+
+func TestResolvedIncidentRetentionPostgreSQL(t *testing.T) {
+	url := os.Getenv("HARRY_POSTGRES_TEST_URL")
+	if url == "" {
+		t.Skip("HARRY_POSTGRES_TEST_URL is not set")
+	}
+	ctx := context.Background()
+	sink, err := New(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		collector.PostgreSQLConfig{URL: url}, 90*24*time.Hour)
+	if err != nil {
+		t.Fatalf("create PostgreSQL sink: %v", err)
+	}
+	defer sink.Close()
+
+	const database = "HARM_RETENTION_INTEGRATION_TEST"
+	cleanup := func() {
+		for _, query := range []string{
+			"delete from " + sink.harmIncidentEventsTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.diagnosticEventsTable.Sanitize() + " where source_database = $1",
+			"delete from " + sink.harmHistoryTable.Sanitize() + " where incident_id in (select incident_id from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1)",
+			"delete from " + sink.harmIncidentsTable.Sanitize() + " where source_database = $1",
+		} {
+			if _, err := sink.pool.Exec(context.Background(), query, database); err != nil {
+				t.Errorf("clean up HARM retention data: %v", err)
+			}
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	insert := fmt.Sprintf(`insert into %s (
+		source_database, inst_id, ora_code, first_seen_at, last_seen_at,
+		occurrence_count, latest_message, state, resolved_at
+	) values ($1, 1, $2, $3, $3, 1, 'text', $4, $5) returning incident_id`,
+		sink.harmIncidentsTable.Sanitize())
+	old := time.Now().UTC().Add(-200 * 24 * time.Hour)
+	recent := time.Now().UTC().Add(-24 * time.Hour)
+
+	add := func(oraCode, state string, resolvedAt any) int64 {
+		t.Helper()
+		var id int64
+		if err := sink.pool.QueryRow(ctx, insert, database, oraCode, old, state, resolvedAt).Scan(&id); err != nil {
+			t.Fatalf("seed incident %s: %v", oraCode, err)
+		}
+		return id
+	}
+	expired := add("ORA-00600", "RESOLVED", old)
+	withEvidence := add("ORA-01652", "RESOLVED", old)
+	recentlyResolved := add("ORA-07445", "RESOLVED", recent)
+	stillOpen := add("ORA-00060", "OPEN", nil)
+
+	// Evidence still pointing at an incident must protect it from deletion,
+	// otherwise the dashboards would join to a row that no longer exists.
+	// The link table is partitioned, so its partition is created the same way
+	// the write path does rather than by inserting into the parent directly.
+	seedEvidence := func() error {
+		tx, err := sink.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		if err := ensureDailyPartitions(ctx, tx, sink.harmIncidentEventsTable, []time.Time{old}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, fmt.Sprintf(
+			"insert into %s (event_time, event_id, incident_id, ora_code) values ($1, $2, $3, $4)",
+			sink.harmIncidentEventsTable.Sanitize()), old, "retention-evidence", withEvidence, "ORA-01652"); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if err := seedEvidence(); err != nil {
+		t.Fatalf("seed incident evidence link: %v", err)
+	}
+
+	deleted, err := sink.deleteExpiredResolvedIncidents(ctx)
+	if err != nil {
+		t.Fatalf("delete expired resolved incidents: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted %d incidents, want exactly the one whose evidence had expired", deleted)
+	}
+
+	for _, test := range []struct {
+		id      int64
+		present bool
+		reason  string
+	}{
+		{expired, false, "resolved beyond retention with no surviving evidence"},
+		{withEvidence, true, "evidence still references it"},
+		{recentlyResolved, true, "resolved within the retention window"},
+		{stillOpen, true, "never resolved"},
+	} {
+		var exists bool
+		if err := sink.pool.QueryRow(ctx, fmt.Sprintf(
+			"select exists (select 1 from %s where incident_id = $1)",
+			sink.harmIncidentsTable.Sanitize()), test.id).Scan(&exists); err != nil {
+			t.Fatalf("check incident %d: %v", test.id, err)
+		}
+		if exists != test.present {
+			t.Fatalf("incident %d present = %t, want %t (%s)", test.id, exists, test.present, test.reason)
+		}
 	}
 }

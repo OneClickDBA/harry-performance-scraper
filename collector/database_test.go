@@ -528,3 +528,116 @@ func waitForSampleWrite(t *testing.T, sink *recordingSink) []MetricSample {
 		return nil
 	}
 }
+
+// countingConnector records how many physical connections the pool actually
+// opens, so a regression that reconnects per query is visible rather than
+// inferred.
+type countingConnector struct {
+	opened atomic.Int64
+	closed atomic.Int64
+}
+
+type countingConn struct {
+	connector *countingConnector
+}
+
+func (c *countingConnector) Connect(context.Context) (driver.Conn, error) {
+	c.opened.Add(1)
+	return &countingConn{connector: c}, nil
+}
+
+func (*countingConnector) Driver() driver.Driver { return testQueryDriver{} }
+
+func (*countingConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (c *countingConn) Close() error {
+	c.connector.closed.Add(1)
+	return nil
+}
+
+func (*countingConn) Begin() (driver.Tx, error) { return nil, errors.New("not implemented") }
+
+func (*countingConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	return &testQueryRows{}, nil
+}
+
+// TestDatabaseQueriesReusePooledConnections is the guard for the hot path:
+// activity sampling runs every couple of seconds against every configured
+// database, so opening a physical Oracle connection per query would be a
+// performance disaster that no unit test would otherwise catch.
+func TestDatabaseQueriesReusePooledConnections(t *testing.T) {
+	connector := &countingConnector{}
+	session := sql.OpenDB(connector)
+	t.Cleanup(func() { _ = session.Close() })
+
+	// The defaults Harry applies in initdb.
+	config := DatabaseConfig{}
+	session.SetMaxIdleConns(config.GetMaxIdleConns())
+	session.SetMaxOpenConns(config.GetMaxOpenConns())
+	session.SetConnMaxLifetime(config.GetConnMaxLifetime())
+	session.SetConnMaxIdleTime(config.GetConnMaxIdleTime())
+
+	database := &Database{Name: "DB1", Session: session}
+
+	const passes = 200
+	for i := 0; i < passes; i++ {
+		rows, unlock, err := database.QueryContext(context.Background(), "select 1 from dual")
+		if err != nil {
+			t.Fatalf("pass %d: %v", i, err)
+		}
+		for rows.Next() {
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("pass %d: %v", i, err)
+		}
+		_ = rows.Close()
+		unlock()
+	}
+
+	if opened := connector.opened.Load(); opened != 1 {
+		t.Fatalf("%d sequential queries opened %d connections, want 1", passes, opened)
+	}
+	if closed := connector.closed.Load(); closed != 0 {
+		t.Fatalf("pooled connection was closed %d times during steady-state querying", closed)
+	}
+	if idle := session.Stats().Idle; idle != 1 {
+		t.Fatalf("expected the connection to be returned to the pool, idle = %d", idle)
+	}
+}
+
+// TestDatabaseQueryTimeoutDoesNotDrainThePool covers the slow-database case:
+// a cancelled query must not leave the pool reopening connections forever.
+func TestDatabaseQueryTimeoutDoesNotDrainThePool(t *testing.T) {
+	connector := &countingConnector{}
+	session := sql.OpenDB(connector)
+	t.Cleanup(func() { _ = session.Close() })
+	config := DatabaseConfig{}
+	session.SetMaxIdleConns(config.GetMaxIdleConns())
+	session.SetMaxOpenConns(config.GetMaxOpenConns())
+
+	database := &Database{Name: "DB1", Session: session}
+
+	// Warm the pool, then run queries whose context is already expired.
+	rows, unlock, err := database.QueryContext(context.Background(), "select 1 from dual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = rows.Close()
+	unlock()
+	afterWarmup := connector.opened.Load()
+
+	for i := 0; i < 20; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, _, err := database.QueryContext(ctx, "select 1 from dual"); err == nil {
+			t.Fatalf("pass %d: expected the cancelled context to fail the query", i)
+		}
+	}
+
+	if opened := connector.opened.Load(); opened > afterWarmup+1 {
+		t.Fatalf("cancelled queries opened %d extra connections", opened-afterWarmup)
+	}
+	t.Logf("connections opened: warmup=%d total=%d", afterWarmup, connector.opened.Load())
+}

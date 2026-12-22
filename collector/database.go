@@ -433,6 +433,23 @@ func (d *Database) QueryContext(ctx context.Context, query string, args ...inter
 	return rows, d.reconnectMU.RUnlock, nil
 }
 
+// queryRowsContext runs a query and normalizes a deadline that expired before
+// the driver returned into a clear timeout error.
+//
+// It exists so callers cannot return early while still holding the read lock
+// that QueryContext acquires: on a non-nil error nothing is held and rows is
+// nil, otherwise the caller owns both unlock and rows.
+func queryRowsContext(ctx context.Context, d *Database, query string, args ...any) (*sql.Rows, func(), error) {
+	rows, unlock, err := d.QueryContext(ctx, query, args...)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, nil, fmt.Errorf("Oracle query timed out: %w", ctx.Err())
+		}
+		return nil, nil, err
+	}
+	return rows, unlock, nil
+}
+
 func (d *Database) PingContext(ctx context.Context) error {
 	d.reconnectMU.RLock()
 	defer d.reconnectMU.RUnlock()

@@ -90,8 +90,6 @@ RUN microdnf update -y && \
 
 COPY --from=build /tmp/harry-scraper /harry-scraper
 
-# create the mount point for alert log exports (default location)
-RUN mkdir /log && chown 1000:1000 /log
 RUN mkdir /wallet && chown 1000:1000 /wallet
 
 EXPOSE 9161
@@ -118,8 +116,6 @@ ENV VERSION=${VERSION:-0.0.0-dev}
 
 COPY --from=build /tmp/harry-scraper /harry-scraper
 
-# create the mount point for alert log exports (default location)
-RUN mkdir /log && chown 1000:1000 /log
 RUN mkdir /wallet && chown 1000:1000 /wallet
 
 EXPOSE 9161

@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync/atomic"
@@ -26,7 +25,6 @@ import (
 	// Required for debugging
 	// _ "net/http/pprof"
 
-	"github.com/OneClickDBA/harry-performance-scraper/alertlog"
 	"github.com/OneClickDBA/harry-performance-scraper/collector"
 	"github.com/OneClickDBA/harry-performance-scraper/ha"
 	"github.com/OneClickDBA/harry-performance-scraper/postgresql"
@@ -118,10 +116,32 @@ func listenAddress(addresses *[]string) string {
 }
 
 func main() {
-	os.Exit(run())
+	var restartRequested atomic.Bool
+	code := run(&restartRequested)
+	if restartRequested.Load() {
+		if err := restartProcess(); err != nil {
+			fmt.Fprintf(os.Stderr, "error: unable to restart harry-scraper: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	os.Exit(code)
 }
 
-func run() int {
+// restartProcess replaces the current process image. It only returns on
+// failure, and must be called after the scraper has shut down cleanly so that
+// buffered telemetry is flushed and PostgreSQL HA leadership is released.
+func restartProcess() error {
+	executable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve executable path: %w", err)
+	}
+	return syscall.Exec(executable, os.Args, os.Environ())
+}
+
+// run executes the scraper and reports the process exit code. It sets
+// restartRequested when a periodic restart is due; every deferred cleanup step
+// has completed by the time it returns.
+func run(restartRequested *atomic.Bool) int {
 	configFile, err := parseConfigFile(os.Args[1:], os.Getenv, os.Stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -177,6 +197,9 @@ func run() int {
 		"source", m.Performance.Activity.GetSource(),
 		"interval", m.Performance.Activity.GetInterval(),
 		"query_timeout", m.Performance.Activity.GetQueryTimeout())
+	logger.Info("Session census collection configuration",
+		"enabled", m.Performance.Sessions.GetEnabled(),
+		"interval", m.Performance.Sessions.GetInterval())
 	logger.Info("Operational collection configuration",
 		"enabled", m.Operational.GetEnabled(),
 		"interval", m.Operational.GetInterval(),
@@ -185,6 +208,13 @@ func run() int {
 		"enabled", m.Metrics.DeadConnectionDetection.GetEnabled(),
 		"interval", m.Metrics.DeadConnectionDetection.GetInterval(),
 		"probe_timeout", m.Metrics.DeadConnectionDetection.GetProbeTimeout())
+	logger.Info("HARM diagnostic alert collection configuration",
+		"enabled", m.HARM.GetEnabled(),
+		"interval", m.HARM.GetInterval(),
+		"query_timeout", m.HARM.GetQueryTimeout(),
+		"initial_lookback", m.HARM.GetInitialLookback(),
+		"overlap", m.HARM.GetOverlap(),
+		"resolved_retention", m.HARM.GetResolvedRetention())
 	if m.Performance.Activity.GetSource() == "ash" {
 		logger.Warn("Oracle ASH collection is enabled; the operator is responsible for verifying Oracle Diagnostics Pack licensing")
 	}
@@ -271,7 +301,7 @@ func run() int {
 		go func() { monitorErr <- elector.Monitor(workCtx) }()
 	}
 	scraper := collector.NewScraper(logger, m)
-	sink, err := postgresql.New(workCtx, logger, m.Output.PostgreSQL)
+	sink, err := postgresql.New(workCtx, logger, m.Output.PostgreSQL, m.HARM.GetResolvedRetention())
 	if err != nil {
 		logger.Error("unable to initialize PostgreSQL output", "error", err)
 		shutdownServer()
@@ -299,7 +329,9 @@ func run() int {
 		"blocking_sessions_table", m.Output.PostgreSQL.BlockingSessionsTable,
 		"database_activity_table", m.Output.PostgreSQL.DatabaseActivityTable)
 
-	// start a ticker to cause rebirth
+	// Arm the periodic rebirth timer. A nil channel blocks forever in the
+	// shutdown select below, so a disabled or invalid interval needs no guard.
+	var restartAfter <-chan time.Time
 	if enableRestart {
 		duration, err := time.ParseDuration(restartInterval)
 		if err != nil {
@@ -307,18 +339,9 @@ func run() int {
 		} else if duration <= 0 {
 			logger.Info("RESTART_INTERVAL must be greater than zero, so ignoring it")
 		} else {
-			ticker := time.NewTicker(duration)
-			defer ticker.Stop()
-
-			go func() {
-				<-ticker.C
-				logger.Info("Restarting the process...")
-				executable, _ := os.Executable()
-				execErr := syscall.Exec(executable, os.Args, os.Environ())
-				if execErr != nil {
-					panic(execErr)
-				}
-			}()
+			restartTimer := time.NewTimer(duration)
+			defer restartTimer.Stop()
+			restartAfter = restartTimer.C
 		}
 	}
 
@@ -344,37 +367,11 @@ func run() int {
 
 	}
 
-	// start the log scraper
-	if m.LogDisable() == 1 {
-		logger.Info("log.disable set to 1, so will not export the alert logs")
-	} else {
-		if m.LogPerDatabaseFiles() {
-			logger.Info(fmt.Sprintf("Writing an alert log file per database to %s", filepath.Dir(m.LogDestination())))
-		} else {
-			logger.Info(fmt.Sprintf("Writing alert logs to %s", m.LogDestination()))
-		}
-		logTicker := time.NewTicker(m.LogInterval())
-		defer logTicker.Stop()
-
-		go func() {
-			for {
-				select {
-				case <-logTicker.C:
-					logger.Debug("updating alert log")
-					for _, db := range scraper.GetDBs() {
-						alertlog.UpdateLog(m.LogDestination(), m.LogPerDatabaseFiles(), logger, db)
-					}
-				case <-workCtx.Done():
-					return
-				}
-			}
-		}()
-	}
-
 	go scraper.InitializeDatabases()
 	go scraper.RunScheduledScrapes(workCtx, sink)
 	go scraper.RunActivitySampling(workCtx, sink)
 	go scraper.RunDeadConnectionDetection(workCtx, sink)
+	go scraper.RunHARMCollection(workCtx, sink)
 	ready.Store(true)
 
 	select {
@@ -383,6 +380,14 @@ func run() int {
 		cancelWork()
 		logger.Info("Shutting down")
 		shutdownServer()
+		return 0
+	case <-restartAfter:
+		ready.Store(false)
+		cancelWork()
+		logger.Info("Restart interval elapsed; shutting down before restarting the process",
+			"restart_interval", restartInterval)
+		shutdownServer()
+		restartRequested.Store(true)
 		return 0
 	case err := <-leadershipErr:
 		ready.Store(false)

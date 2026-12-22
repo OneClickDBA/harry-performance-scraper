@@ -11,6 +11,15 @@ on:
       - ready_for_review
     paths:
       - ".github/workflows/**"
+      - ".github/macaron/**"
+      - "Dockerfile"
+      - "Makefile"
+      - "go.mod"
+      - "go.sum"
+
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
 
   schedule:
     # Daily security scan at 06:00 UTC
@@ -24,11 +33,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  govulncheck:
+    name: Go vulnerability scan
+    if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Reports only vulnerabilities whose affected symbols are reachable from
+      # this code, so a finding is actionable rather than advisory. Macaron
+      # does not cover the Go dependency graph.
+      - name: Run govulncheck
+        run: |
+          set -euo pipefail
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags goora ./...
+
   macaron:
     if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Publishing the Verification Summary Attestation signs it through the
+      # workflow's OIDC identity.
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout Code
@@ -40,6 +79,12 @@ jobs:
           repo_path: "https://github.com/${{ github.repository }}"
           branch: ${{ github.head_ref || github.ref_name }}
           digest: ${{ github.event.pull_request.head.sha || github.sha }}
-          policy_file: check-github-actions
-          policy_purl: "pkg:github.com/${{ github.repository }}@.*"
+          # A path makes Macaron run this policy verbatim. The predefined
+          # `check-github-actions` name verified a single check and could not
+          # fail for any other reason.
+          policy_file: .github/macaron/policy.dl
+          # Resolve direct dependencies; the default of 0 disables dependency
+          # analysis entirely, which is why earlier reports listed none.
+          deps_depth: "1"
+          upload_attestation: "true"
           reports_retention_days: 90

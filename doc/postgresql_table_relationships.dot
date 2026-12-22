@@ -122,7 +122,40 @@ digraph postgresql_table_relationships {
     label="harry_repository_daily_ingest\l\lPartitioned by RANGE (sample_day)\lsample_day PK\lsource_database PK\ladditional_metric_rows\lsql_sample_rows\lsql_text_writes\lsql_cursor_metadata_writes\lsql_plan_operation_writes\lsession_sample_rows\lblocking_session_sample_rows\ldatabase_activity_sample_rows\ldatabase_status_sample_rows\linstance_sample_rows\lresource_limit_sample_rows\ltablespace_sample_rows\lasm_diskgroup_sample_rows\lsystem_counter_sample_rows\lwait_class_sample_rows\lsystem_metric_sample_rows\ldataguard_destination_rows\ldataguard_lag_rows\ldataguard_process_rows\lscrape_status_rows\lfirst_sample_at\llast_sample_at\llast_sql_sample_at\llast_session_sample_at\llast_database_activity_sample_at\llast_flushed_at\l"
   ];
 
+  oracle_diagnostic_alert_events [
+    label="oracle_diagnostic_alert_events\l\lPartitioned by RANGE (event_time)\levent_time PK\levent_id PK\lcollected_at\lsource_database\linst_id\lcon_id\lcontainer_name\lrecord_id\lora_code\lmessage_type\lmessage_level\lmessage_id\lproblem_key\lmessage_text\lincident_id\l\lIndexes\lsource_database, event_time desc\lincident_id, event_time desc\l"
+  ];
+
+  harm_incidents [
+    label="harm_incidents\l\lPersistent incident state\lincident_id PK\lsource_database\linst_id\lcon_id\lcontainer_name\lora_code\lproblem_key\lfirst_seen_at\llast_seen_at\loccurrence_count\llatest_message\lstate\lacknowledged_at/by\lresolved_at/by\lupdated_at\l\lUnique unresolved key\lsource_database, inst_id, con_id, ora_code\l"
+  ];
+
+  harm_incident_history [
+    label="harm_incident_history\l\lAppend-only lifecycle audit\ltransition_id PK\lincident_id FK\laction\ltransitioned_at\lclaimed_grafana_user_id\lclaimed_grafana_login\ldatabase_session_user\lfrom_state\lto_state\l"
+  ];
+
+  oracle_diagnostic_alert_checkpoints [
+    label="oracle_diagnostic_alert_checkpoints\l\lDurable collector checkpoint\lsource_database PK\lscanned_through\lupdated_at\l"
+  ];
+
   // Logical relationships used by dashboards and analysis queries.
+  oracle_diagnostic_alert_events -> harm_incidents [
+    label="logical: incident_id",
+    style=dashed,
+    color="#666666"
+  ];
+
+  harm_incident_history -> harm_incidents [
+    label="FK: incident_id",
+    color="#333333"
+  ];
+
+  oracle_diagnostic_alert_checkpoints -> oracle_diagnostic_alert_events [
+    label="logical: source_database scan boundary",
+    style=dashed,
+    color="#666666"
+  ];
+
   oracle_session_samples -> oracle_sql_samples [
     label="logical: source_database, sql_id, sql_child_number",
     style=dashed,

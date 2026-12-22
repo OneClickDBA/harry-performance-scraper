@@ -34,6 +34,7 @@ type MetricsConfiguration struct {
 	Metrics          MetricsConfig             `yaml:"metrics"`
 	Operational      OperationalConfig         `yaml:"operational"`
 	Performance      PerformanceConfig         `yaml:"performance"`
+	HARM             HARMConfig                `yaml:"harm"`
 	HighAvailability HighAvailabilityConfig    `yaml:"highAvailability"`
 	Output           OutputConfig              `yaml:"output"`
 	Logging          LoggingConfig             `yaml:"log"`
@@ -176,13 +177,97 @@ func (c DeadConnectionDetectionConfig) GetProbeTimeout() time.Duration {
 
 type PerformanceConfig struct {
 	Activity ActivityConfig `yaml:"activity"`
+	Sessions SessionConfig  `yaml:"sessions"`
 	SQLPlans SQLPlanConfig  `yaml:"sqlPlans"`
+}
+
+// SessionConfig controls the full GV$SESSION census. The census records every
+// connected user session, including idle ones, so it is demographic data
+// rather than performance data: it answers who is connected, from where, and
+// since when. Waiting sessions are collected separately and far more often by
+// the activity sampler, and per-instance session counts are collected by the
+// operational collector, so the census does not need the scrape interval.
+type SessionConfig struct {
+	Enabled  *bool          `yaml:"enabled"`
+	Interval *time.Duration `yaml:"interval"`
+}
+
+func (c SessionConfig) GetEnabled() bool {
+	if c.Enabled == nil {
+		return true
+	}
+	return *c.Enabled
+}
+
+func (c SessionConfig) GetInterval() time.Duration {
+	if c.Interval == nil {
+		return time.Minute
+	}
+	return *c.Interval
 }
 
 type OperationalConfig struct {
 	Enabled      *bool          `yaml:"enabled"`
 	Interval     *time.Duration `yaml:"interval"`
 	QueryTimeout *time.Duration `yaml:"queryTimeout"`
+}
+
+// HARMConfig controls collection of persistent Oracle diagnostic incidents.
+// It is disabled by default because V$DIAG_ALERT_EXT requires an additional
+// Oracle privilege in least-privilege deployments.
+type HARMConfig struct {
+	Enabled         *bool          `yaml:"enabled"`
+	Interval        *time.Duration `yaml:"interval"`
+	QueryTimeout    *time.Duration `yaml:"queryTimeout"`
+	InitialLookback *time.Duration `yaml:"initialLookback"`
+	Overlap         *time.Duration `yaml:"overlap"`
+	// ResolvedRetention optionally deletes resolved incidents once their raw
+	// evidence has already expired. Zero, the default, keeps them forever:
+	// an incident carries who resolved it and when, which is audit evidence in
+	// its own right, and the rows are small enough that growth is not a
+	// practical concern.
+	ResolvedRetention *time.Duration `yaml:"resolvedRetention"`
+}
+
+// GetResolvedRetention returns how long a resolved incident is kept after it
+// was resolved. Zero disables deletion entirely.
+func (c HARMConfig) GetResolvedRetention() time.Duration {
+	if c.ResolvedRetention == nil {
+		return 0
+	}
+	return *c.ResolvedRetention
+}
+
+func (c HARMConfig) GetEnabled() bool {
+	return c.Enabled != nil && *c.Enabled
+}
+
+func (c HARMConfig) GetInterval() time.Duration {
+	if c.Interval == nil {
+		return 2 * time.Minute
+	}
+	return *c.Interval
+}
+
+func (c HARMConfig) GetQueryTimeout() time.Duration {
+	if c.QueryTimeout == nil {
+		return 10 * time.Second
+	}
+	return *c.QueryTimeout
+}
+
+func (c HARMConfig) GetInitialLookback() time.Duration {
+	if c.InitialLookback == nil {
+		return 15 * time.Minute
+	}
+	return *c.InitialLookback
+}
+
+func (c HARMConfig) GetOverlap() time.Duration {
+	if c.Overlap == nil {
+		return 5 * time.Minute
+	}
+	return *c.Overlap
 }
 
 func (c OperationalConfig) GetEnabled() bool {
@@ -269,12 +354,8 @@ func (c SQLPlanConfig) GetQueryTimeout() time.Duration {
 }
 
 type LoggingConfig struct {
-	LogDisable          *int           `yaml:"disable"`
-	LogInterval         *time.Duration `yaml:"interval"`
-	LogDestination      string         `yaml:"destination"`
-	LogPerDatabaseFiles *bool          `yaml:"perDatabaseFiles"`
-	Level               string         `yaml:"level"`
-	Format              string         `yaml:"format"`
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
 }
 
 type OutputConfig struct {
@@ -282,7 +363,12 @@ type OutputConfig struct {
 }
 
 type PostgreSQLConfig struct {
-	URL                   string         `yaml:"url"`
+	URL string `yaml:"url"`
+	// GrafanaRole is an existing least-privilege PostgreSQL role that reads the
+	// repository and runs the HARM action functions. When set, Harry reapplies
+	// its grants on every migration, so a role never silently loses access to a
+	// table or function added by a later release.
+	GrafanaRole           string         `yaml:"grafanaRole"`
 	MaxConns              *int32         `yaml:"maxConns"`
 	MinConns              *int32         `yaml:"minConns"`
 	ConnMaxLifetime       *time.Duration `yaml:"connMaxLifetime"`
@@ -323,6 +409,12 @@ func (p PostgreSQLConfig) GetRetention() time.Duration {
 	return *p.Retention
 }
 
+// GetGrafanaRole returns the configured reader role, trimmed. An empty value
+// disables grant management entirely.
+func (p PostgreSQLConfig) GetGrafanaRole() string {
+	return strings.TrimSpace(p.GrafanaRole)
+}
+
 func (p PostgreSQLConfig) GetAutoMigrate() bool {
 	if p.AutoMigrate == nil {
 		return true
@@ -335,25 +427,6 @@ func (m *MetricsConfiguration) DatabaseLabel() string {
 		return "database"
 	}
 	return m.Metrics.DatabaseLabel
-}
-
-func (m *MetricsConfiguration) LogDestination() string {
-	return m.Logging.LogDestination
-}
-
-func (m *MetricsConfiguration) LogInterval() time.Duration {
-	return *m.Logging.LogInterval
-}
-
-func (m *MetricsConfiguration) LogDisable() int {
-	return *m.Logging.LogDisable
-}
-
-func (m *MetricsConfiguration) LogPerDatabaseFiles() bool {
-	if m.Logging.LogPerDatabaseFiles == nil {
-		return false
-	}
-	return *m.Logging.LogPerDatabaseFiles
 }
 
 func (m *MetricsConfiguration) ScrapeInterval() time.Duration {
@@ -572,21 +645,6 @@ func (m *MetricsConfiguration) mergeWebConfig() {
 }
 
 func (m *MetricsConfiguration) mergeLoggingConfig() {
-	if m.Logging.LogDisable == nil {
-		disable := 0
-		m.Logging.LogDisable = &disable
-	}
-	if m.Logging.LogInterval == nil {
-		interval := 15 * time.Second
-		m.Logging.LogInterval = &interval
-	}
-	if m.Logging.LogPerDatabaseFiles == nil {
-		perDatabaseFiles := false
-		m.Logging.LogPerDatabaseFiles = &perDatabaseFiles
-	}
-	if len(m.Logging.LogDestination) == 0 {
-		m.Logging.LogDestination = "/log/alert.log"
-	}
 	if len(m.Logging.Level) == 0 {
 		m.Logging.Level = "info"
 	}
@@ -630,8 +688,33 @@ func (m *MetricsConfiguration) validate(logger *slog.Logger) error {
 	if err := m.validatePerformanceConfig(); err != nil {
 		return err
 	}
+	if err := m.validateHARMConfig(); err != nil {
+		return err
+	}
 	if err := m.validateDeadConnectionDetectionConfig(); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (m *MetricsConfiguration) validateHARMConfig() error {
+	if !m.HARM.GetEnabled() {
+		return nil
+	}
+	if m.HARM.GetInterval() <= 0 {
+		return fmt.Errorf("harm.interval must be greater than zero")
+	}
+	if m.HARM.GetQueryTimeout() <= 0 {
+		return fmt.Errorf("harm.queryTimeout must be greater than zero")
+	}
+	if m.HARM.GetInitialLookback() <= 0 {
+		return fmt.Errorf("harm.initialLookback must be greater than zero")
+	}
+	if m.HARM.GetOverlap() < 0 {
+		return fmt.Errorf("harm.overlap must not be negative")
+	}
+	if m.HARM.GetResolvedRetention() < 0 {
+		return fmt.Errorf("harm.resolvedRetention must not be negative")
 	}
 	return nil
 }
@@ -697,6 +780,9 @@ func (m *MetricsConfiguration) validatePerformanceConfig() error {
 	}
 	if m.Performance.Activity.GetQueryTimeout() <= 0 {
 		return fmt.Errorf("performance.activity.queryTimeout must be greater than zero")
+	}
+	if m.Performance.Sessions.GetEnabled() && m.Performance.Sessions.GetInterval() <= 0 {
+		return fmt.Errorf("performance.sessions.interval must be greater than zero")
 	}
 	if !m.Performance.SQLPlans.GetEnabled() {
 		return nil

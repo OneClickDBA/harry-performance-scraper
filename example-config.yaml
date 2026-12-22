@@ -63,6 +63,21 @@ operational:
   interval: 1m
   queryTimeout: 10s
 
+harm:
+  ## Persistent Oracle diagnostic incidents from V$DIAG_ALERT_EXT.
+  ## Disabled by default; least-privilege users need SELECT on SYS.V_$DIAG_ALERT_EXT.
+  enabled: false
+  interval: 2m
+  queryTimeout: 10s
+  ## First startup reads only this bounded history window.
+  initialLookback: 15m
+  ## Re-read a small window after each checkpoint; PostgreSQL removes duplicates.
+  overlap: 5m
+  ## Optionally delete resolved incidents once their raw evidence has already
+  ## expired. Zero, the default, keeps them forever: an incident records who
+  ## resolved it and when, which is audit evidence in its own right.
+  # resolvedRetention: 2160h
+
 performance:
   activity:
     ## Session sampling is the default and does not query Oracle ASH.
@@ -70,6 +85,15 @@ performance:
     source: session
     interval: 2s
     queryTimeout: 2s
+  sessions:
+    ## Full GV$SESSION census, including idle sessions. This is demographic
+    ## data (who is connected, from where, since when), not performance data:
+    ## waiting sessions are sampled far more often by performance.activity, and
+    ## per-instance session counts come from the operational collector.
+    ## Raise this interval on databases with large connection pools; most of
+    ## the rows it produces are idle sessions.
+    enabled: true
+    interval: 2m
   sqlPlans:
     ## Collect SQL text and cached plans for top elapsed-time interval consumers.
     enabled: true
@@ -98,6 +122,12 @@ output:
     sessionSamplesTable: oracle_session_samples
     blockingSessionsTable: oracle_blocking_session_samples
     databaseActivityTable: oracle_database_activity_samples
+    ## Least-privilege role used by the Grafana datasource. When set, Harry
+    ## reapplies its grants on every migration: SELECT on the repository and
+    ## EXECUTE on the two HARM action functions, which revoke EXECUTE from
+    ## PUBLIC and would otherwise be callable by nobody. The role must already
+    ## exist; Harry refuses to start if it does not.
+    grafanaRole: harry_grafana
     ## Create destination tables and indexes on startup.
     autoMigrate: true
     ## Drop daily sample partitions older than this duration. Use Go duration units, for example 720h for 30 days.
@@ -109,12 +139,6 @@ log:
   level: info
   # Log output format: logfmt or json
   format: logfmt
-  # Path of log file
-  destination: /opt/alert.log
-  # Interval of log updates
-  interval: 15s
-  ## Set disable to 1 to disable logging
-  # disable: 0
 
 web:
   ## Optional scraper HTTP server settings.

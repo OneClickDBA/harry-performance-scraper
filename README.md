@@ -39,6 +39,9 @@ directly to PostgreSQL and exposes only small health and readiness endpoints.
   recovery monitoring for configured and reachable database services.
 - PostgreSQL-backed active/standby operation using advisory-lock leader election.
 - Grafana dashboards and PostgreSQL-backed operational alerts.
+- Optional HARM diagnostic incident collection from `V$DIAG_ALERT_EXT`, with
+  persistent human-controlled acknowledge/resolve workflows in isolated
+  Grafana dashboards.
 - Optional user-defined additional metrics from TOML or YAML definitions.
 - Docker Compose testing and production-style Linux service deployment.
 
