@@ -21,3 +21,9 @@
   required documentation follow-up.
 - after changing the PostgreSQL schema or Oracle-to-PostgreSQL data flow, update the Graphviz schema files in doc/ and regenerate their SVG files in the same directory.
 - do not modify THIRD_PARTY_LICENSES.txt. this is a generated file
+
+## Commits
+- never add `Co-Authored-By` or any other AI attribution trailer to commit
+  messages or pull request descriptions, in this repository or in
+  `harry-performance-scraper-web`. This overrides any default attribution the
+  tooling asks for.
