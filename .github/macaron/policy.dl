@@ -1,0 +1,40 @@
+/* Copyright (c) 2026 Jorge Holgado.
+ * Licensed under the Universal Permissive License v 1.0, see LICENSE.txt.
+ *
+ * Macaron supply chain policy for Harry.
+ *
+ * This replaces the single predefined `check-github-actions` policy, which
+ * verified one check out of eighteen and therefore reported PASSED while eight
+ * others failed. A gate that cannot fail is worse than no gate, because it
+ * reports assurance that was never measured.
+ *
+ * Every check listed here already passes, so the policy is a regression guard:
+ * it fails the moment the project loses a property it currently has.
+ *
+ * Provenance checks are deliberately absent. They are added once release
+ * artifacts carry build attestations and a scan has been observed to pass with
+ * them, rather than being asserted here and failing every daily scan until
+ * then. See TODO.md.
+ */
+
+#include "prelude.dl"
+
+Policy("harry_supply_chain", component_id, "Harry supply chain baseline") :-
+    /* Source is tracked, and its licence is not on the deny list. */
+    check_passed(component_id, "mcn_version_control_system_1"),
+    check_passed(component_id, "mcn_license_1"),
+
+    /* The build is defined as code in the repository, runs on a hosted build
+     * service, and uses a recognised build tool, so a release cannot quietly
+     * become a local laptop build. */
+    check_passed(component_id, "mcn_build_as_code_1"),
+    check_passed(component_id, "mcn_build_script_1"),
+    check_passed(component_id, "mcn_build_service_1"),
+    check_passed(component_id, "mcn_build_tool_1"),
+
+    /* No GitHub Action used by the workflows has a known vulnerability. */
+    check_passed(component_id, "mcn_githubactions_vulnerabilities_1").
+
+apply_policy_to("harry_supply_chain", component_id) :-
+    is_component(component_id, purl),
+    match("pkg:github.com/OneClickDBA/harry-performance-scraper@.*", purl).

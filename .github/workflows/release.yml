@@ -249,6 +249,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Build provenance is signed through the workflow's OIDC identity and
+      # stored alongside the image in the registry.
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -302,6 +306,7 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "image=${image}" >> "${GITHUB_OUTPUT}"
           major="${VERSION%%.*}"
           minor="${VERSION%.*}"
           {
@@ -319,6 +324,7 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Build and push image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -334,6 +340,14 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.driver }}-el${{ matrix.el }}
           cache-to: type=gha,mode=max,scope=${{ matrix.driver }}-el${{ matrix.el }}
 
+      # One attestation per image digest covers every tag that points at it.
+      - name: Attest image build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.tags.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
   release:
     name: Publish GitHub Release
     needs:
@@ -344,6 +358,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -365,13 +381,24 @@ jobs:
             sha256sum ./* > SHA256SUMS
           )
 
+      # SHA256SUMS is attested together with the archives it covers, so
+      # verifying the checksum file is enough to trust every listed digest.
+      - name: Attest release archive provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
         run: |
           set -euo pipefail
+          # A squash-merged release generates almost no notes on its own, so
+          # the header file is prepended: where the changelog lives, and how to
+          # verify the provenance of what is being downloaded.
           gh release create "${TAG}" dist/* \
             --verify-tag \
             --title "${TAG}" \
+            --notes "$(cat .github/release-notes-header.md)" \
             --generate-notes
