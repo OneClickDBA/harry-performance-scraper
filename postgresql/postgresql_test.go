@@ -1434,9 +1434,25 @@ func TestResolvedIncidentRetentionPostgreSQL(t *testing.T) {
 
 	// Evidence still pointing at an incident must protect it from deletion,
 	// otherwise the dashboards would join to a row that no longer exists.
-	if _, err := sink.pool.Exec(ctx, fmt.Sprintf(
-		"insert into %s (event_time, event_id, incident_id, ora_code) values ($1, $2, $3, $4)",
-		sink.harmIncidentEventsTable.Sanitize()), old, "retention-evidence", withEvidence, "ORA-01652"); err != nil {
+	// The link table is partitioned, so its partition is created the same way
+	// the write path does rather than by inserting into the parent directly.
+	seedEvidence := func() error {
+		tx, err := sink.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		if err := ensureDailyPartitions(ctx, tx, sink.harmIncidentEventsTable, []time.Time{old}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, fmt.Sprintf(
+			"insert into %s (event_time, event_id, incident_id, ora_code) values ($1, $2, $3, $4)",
+			sink.harmIncidentEventsTable.Sanitize()), old, "retention-evidence", withEvidence, "ORA-01652"); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if err := seedEvidence(); err != nil {
 		t.Fatalf("seed incident evidence link: %v", err)
 	}
 

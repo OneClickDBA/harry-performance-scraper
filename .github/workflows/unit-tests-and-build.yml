@@ -18,9 +18,24 @@ jobs:
   test-and-build:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: harry
+          POSTGRES_PASSWORD: harry
+          POSTGRES_DB: harry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U harry -d harry_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: 0
+      HARRY_POSTGRES_TEST_URL: postgres://harry:harry@localhost:5432/harry_test?sslmode=disable
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
