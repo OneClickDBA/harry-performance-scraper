@@ -26,3 +26,7 @@ create_dev_release.sh
 
 # Macaron security scan artefacts (generated)
 security_reports/
+
+# Local agent scratch
+codex_session.txt
+codex_resume_gateway.sh
