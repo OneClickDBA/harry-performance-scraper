@@ -77,7 +77,10 @@ jobs:
         uses: oracle/macaron@5d8f162a5d33f91a7048e861f1ff946a9791fe64 # v0.26.0
         with:
           repo_path: "https://github.com/${{ github.repository }}"
-          branch: ${{ github.head_ref || github.ref_name }}
+          # On a tag push github.ref_name is the tag, and Macaron checks out a
+          # branch by that name. The release commit is on main, and the digest
+          # below pins the exact commit regardless.
+          branch: ${{ github.head_ref || (startsWith(github.ref, 'refs/tags/') && 'main' || github.ref_name) }}
           digest: ${{ github.event.pull_request.head.sha || github.sha }}
           # A path makes Macaron run this policy verbatim. The predefined
           # `check-github-actions` name verified a single check and could not

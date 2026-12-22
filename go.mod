@@ -1,6 +1,6 @@
 module github.com/OneClickDBA/harry-performance-scraper
 
-go 1.26.3
+go 1.26.12
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
